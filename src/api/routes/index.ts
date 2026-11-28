@@ -24,6 +24,8 @@ import { InventoryController } from '../controllers/InventoryController';
 import { InventoryRepository } from '../repositories/InventoryRepository';
 import { ExecutiveDashboardController } from '../controllers/ExecutiveDashboardController';
 import { ExecutiveDashboardRepository } from '../repositories/ExecutiveDashboardRepository';
+import { QuoteWorkflowRepository } from '../repositories/QuoteWorkflowRepository';
+import { QuoteWorkflowController } from '../controllers/QuoteWorkflowController';
 
 export function buildRouter(db: Pool): Router {
   const router = Router();
@@ -44,6 +46,7 @@ export function buildRouter(db: Pool): Router {
   const adminClientCtrl = new AdminClientController(new AdminClientRepository(db));
   const inventoryCtrl = new InventoryController(new InventoryRepository(db));
   const executiveDashboardCtrl = new ExecutiveDashboardController(new ExecutiveDashboardRepository(db));
+  const quoteWorkflowCtrl = new QuoteWorkflowController(new QuoteWorkflowRepository(db));
 
   // ── Auth (public) ────────────────────────────────────────────────────────────
   router.post('/auth/login', authCtrl.login);
@@ -71,6 +74,26 @@ export function buildRouter(db: Pool): Router {
   router.get('/inventory/reservations', authenticate(db), authorize('ADMIN', 'COMMERCIAL'), inventoryCtrl.listReservations);
   router.post('/inventory/slots/:id/reservations', authenticate(db), authorize('ADMIN', 'COMMERCIAL'), inventoryCtrl.createReservation);
   router.patch('/inventory/reservations/:id', authenticate(db), authorize('ADMIN', 'COMMERCIAL'), inventoryCtrl.updateReservation);
+
+  // ── Pipeline commercial et devis PDF ─────────────────────────────────────────
+  router.get('/commercial/pipeline', authenticate(db), authorize('ADMIN', 'COMMERCIAL'), quoteWorkflowCtrl.listPipeline);
+  router.get('/commercial/pipeline/users', authenticate(db), authorize('ADMIN'), quoteWorkflowCtrl.listUsers);
+  router.get('/commercial/pipeline/targets', authenticate(db), authorize('ADMIN', 'COMMERCIAL'), quoteWorkflowCtrl.listTargets);
+  router.put('/commercial/pipeline/targets/:userId', authenticate(db), authorize('ADMIN'), quoteWorkflowCtrl.setTarget);
+  router.patch('/commercial/pipeline/:reference/status', authenticate(db), authorize('ADMIN', 'COMMERCIAL'), quoteWorkflowCtrl.updateStatus);
+  router.patch('/commercial/pipeline/:reference/assignment', authenticate(db), authorize('ADMIN', 'COMMERCIAL'), quoteWorkflowCtrl.assign);
+  router.get('/commercial/pipeline/:reference/activities', authenticate(db), authorize('ADMIN', 'COMMERCIAL'), quoteWorkflowCtrl.listActivities);
+  router.post('/commercial/pipeline/:reference/activities', authenticate(db), authorize('ADMIN', 'COMMERCIAL'), quoteWorkflowCtrl.addActivity);
+  router.get('/commercial/follow-ups', authenticate(db), authorize('ADMIN', 'COMMERCIAL'), quoteWorkflowCtrl.listFollowUps);
+  router.post('/commercial/pipeline/:reference/follow-ups', authenticate(db), authorize('ADMIN', 'COMMERCIAL'), quoteWorkflowCtrl.createFollowUp);
+  router.patch('/commercial/follow-ups/:id/complete', authenticate(db), authorize('ADMIN', 'COMMERCIAL'), quoteWorkflowCtrl.completeFollowUp);
+  router.get('/commercial/pipeline/:reference/quotes', authenticate(db), authorize('ADMIN', 'COMMERCIAL'), quoteWorkflowCtrl.listQuoteVersions);
+  router.post('/commercial/pipeline/:reference/quotes', authenticate(db), authorize('ADMIN', 'COMMERCIAL'), quoteWorkflowCtrl.createQuote);
+  router.get('/commercial/quotes/:id/pdf', authenticate(db), authorize('ADMIN', 'COMMERCIAL'), quoteWorkflowCtrl.downloadPdf);
+  router.post('/commercial/quotes/:id/approve', authenticate(db), authorize('ADMIN'), quoteWorkflowCtrl.approveQuote);
+  router.post('/commercial/quotes/:id/send', authenticate(db), authorize('ADMIN', 'COMMERCIAL'), quoteWorkflowCtrl.sendQuote);
+  router.post('/public/quotes/:token/decision', quoteWorkflowCtrl.publicDecision);
+  router.get('/public/quotes/:token/:id/pdf', quoteWorkflowCtrl.downloadPublicPdf);
 
   // ── Pilotage direction ───────────────────────────────────────────────────────
   router.get('/executive-dashboard/overview', authenticate(db), authorize('ADMIN', 'VIEWER'), executiveDashboardCtrl.overview);

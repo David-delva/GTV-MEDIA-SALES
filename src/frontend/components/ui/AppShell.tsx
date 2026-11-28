@@ -36,6 +36,7 @@ export function AppShell({
   const { user, logout } = useAuthStore();
   const onProjects = location.pathname.startsWith('/projects');
   const onRequests = location.pathname.startsWith('/demandes-visiteurs');
+  const onPipeline = location.pathname.startsWith('/pipeline-commercial');
   const onAdmin = location.pathname.startsWith('/admin');
   const onInventory = location.pathname.startsWith('/inventaire-publicitaire');
   const onDirection = location.pathname.startsWith('/direction');
@@ -61,6 +62,11 @@ export function AppShell({
             Projets
             {onProjects && <span className="absolute inset-x-3 bottom-0 h-0.5 rounded-full bg-[#0055B8]" />}
           </Link>
+          {(user?.role === 'COMMERCIAL' || user?.role === 'ADMIN') && (
+            <Link to="/pipeline-commercial" className={onPipeline ? 'relative flex h-full items-center px-3 text-sm font-semibold text-[#0055B8]' : 'relative flex h-full items-center px-3 text-sm font-semibold text-slate-500 hover:text-slate-900'}>
+              Pipeline {onPipeline && <span className="absolute inset-x-3 bottom-0 h-0.5 rounded-full bg-[#0055B8]" />}
+            </Link>
+          )}
           {(user?.role === 'COMMERCIAL' || user?.role === 'ADMIN') && (
             <Link
               to="/demandes-visiteurs"

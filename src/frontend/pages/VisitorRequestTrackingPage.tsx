@@ -1,7 +1,7 @@
 import React, { useEffect, useState } from 'react';
 import { Link, useParams } from 'react-router-dom';
 import { VisitorShell } from '../components/ui/AppShell';
-import { visitorApi } from '../services/api';
+import { visitorApi, downloadQuotePdf } from '../services/api';
 import type { VisitorTrackedRequest } from '../services/api';
 
 const STATUS_LABELS: Record<string, { label: string; tone: string; description: string }> = {
@@ -35,6 +35,10 @@ const STATUS_LABELS: Record<string, { label: string; tone: string; description: 
     tone: 'bg-emerald-50 text-emerald-800 border-emerald-200',
     description: 'Le devis a été préparé par l’équipe commerciale GTV.',
   },
+  NEGOCIATION: { label: 'Négociation', tone: 'bg-amber-50 text-amber-800 border-amber-200', description: 'Votre proposition est en cours de discussion avec l’équipe GTV.' },
+  ACCEPTE: { label: 'Devis accepté', tone: 'bg-emerald-50 text-emerald-800 border-emerald-200', description: 'Votre acceptation a été enregistrée.' },
+  REFUSE: { label: 'Devis refusé', tone: 'bg-red-50 text-red-800 border-red-200', description: 'La demande a été clôturée sans suite.' },
+  EXPIRE: { label: 'Devis expiré', tone: 'bg-slate-100 text-slate-700 border-slate-200', description: 'La période de validité du devis est terminée.' },
   CLOS: {
     label: 'Demande clôturée',
     tone: 'bg-slate-100 text-slate-700 border-slate-200',
@@ -58,6 +62,8 @@ export function VisitorRequestTrackingPage() {
   const [request, setRequest] = useState<VisitorTrackedRequest | null>(null);
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState<string | null>(null);
+  const [decisionBusy, setDecisionBusy] = useState(false);
+  const [decisionError, setDecisionError] = useState<string | null>(null);
 
   useEffect(() => {
     let active = true;
@@ -69,6 +75,27 @@ export function VisitorRequestTrackingPage() {
   }, [token]);
 
   const status = request ? STATUS_LABELS[request.status] : undefined;
+
+  const downloadPdf = async (quoteId: string) => {
+    setDecisionError(null);
+    try { await downloadQuotePdf(quoteId, token); }
+    catch (err) { setDecisionError(err instanceof Error ? err.message : 'Téléchargement du devis impossible.'); }
+  };
+
+  const decide = async (decision: 'ACCEPTED' | 'REFUSED') => {
+    if (!request?.latestQuote || decisionBusy) return;
+    if (decision === 'REFUSED' && !window.confirm('Confirmer le refus de ce devis ?')) return;
+    setDecisionBusy(true);
+    setDecisionError(null);
+    try {
+      await visitorApi.decideQuote(token, request.latestQuote.id, decision);
+      const refreshed = await visitorApi.track(token);
+      setRequest(refreshed.data);
+    } catch (err) {
+      setDecisionError(err instanceof Error ? err.message : 'Impossible d’enregistrer votre décision.');
+    } finally { setDecisionBusy(false); }
+  };
+
   const totalsByCurrency = request?.plan.reduce<Record<string, number>>((totals, line) => {
     totals[line.currency] = (totals[line.currency] ?? 0) + line.grossTotal;
     return totals;
@@ -116,6 +143,33 @@ export function VisitorRequestTrackingPage() {
             <p className="mt-3 text-xs leading-5 text-slate-500">
               Conservez l’adresse de cette page pour revenir consulter le suivi. Aucun compte n’est nécessaire.
             </p>
+
+            {request.latestQuote && (
+              <section className="surface-card mt-5 p-5">
+                <div className="flex flex-wrap items-start justify-between gap-3">
+                  <div>
+                    <h2 className="text-sm font-bold text-slate-800">Votre devis GTV</h2>
+                    <p className="mt-1 font-mono text-xs text-slate-500">{request.latestQuote.number ?? 'Devis'} · Version {request.latestQuote.version}</p>
+                  </div>
+                  <span className="rounded-full bg-blue-50 px-3 py-1 text-xs font-bold text-blue-700">{request.latestQuote.status}</span>
+                </div>
+                <div className="mt-4 grid gap-3 sm:grid-cols-2">
+                  <Summary label="Total HT" value={money(request.latestQuote.totalHT, request.latestQuote.currency)} />
+                  <Summary label="Total TTC" value={money(request.latestQuote.totalTTC, request.latestQuote.currency)} />
+                  <Summary label="Valable jusqu’au" value={request.latestQuote.validUntil ?? 'Non précisé'} />
+                </div>
+                <button type="button" onClick={() => void downloadPdf(request.latestQuote!.id)} className="mt-4 w-full rounded-lg border border-slate-200 px-4 py-2.5 text-sm font-bold text-[#0055B8] hover:bg-blue-50">
+                  Télécharger le devis PDF
+                </button>
+                {decisionError && <p role="alert" className="mt-3 text-xs text-red-600">{decisionError}</p>}
+                {request.latestQuote.status === 'SENT' && (
+                  <div className="mt-3 grid gap-2 sm:grid-cols-2">
+                    <button type="button" disabled={decisionBusy} onClick={() => void decide('ACCEPTED')} className="rounded-lg bg-emerald-600 px-4 py-2.5 text-sm font-bold text-white disabled:opacity-50">Accepter le devis</button>
+                    <button type="button" disabled={decisionBusy} onClick={() => void decide('REFUSED')} className="rounded-lg border border-red-200 px-4 py-2.5 text-sm font-bold text-red-700 disabled:opacity-50">Refuser le devis</button>
+                  </div>
+                )}
+              </section>
+            )}
 
             <section className="surface-card mt-5 p-5">
               <h2 className="text-sm font-bold text-slate-800">Résumé de votre brief</h2>
