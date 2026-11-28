@@ -447,3 +447,167 @@ export const visitorApi = {
         { method: 'PATCH', body: JSON.stringify({ status }) }
       ),
 };
+
+// ── Inventaire publicitaire ──────────────────────────────────────────────────
+
+export interface InventoryRateLineDto {
+  id: string;
+  rateCardId: string;
+  rateCardName: string;
+  formatId: string;
+  formatLabel: string;
+  category: string;
+  channel: string;
+  daypart: string;
+  grossPrice: number;
+  currency: string;
+  supportId: string | null;
+  supportLabel: string;
+}
+
+export interface InventoryProgramDto {
+  id: string;
+  label: string;
+  supportId: string;
+  supportLabel: string;
+}
+
+export interface InventoryScheduleSlotDto {
+  id: string;
+  programId: string;
+  daypart: string;
+  startTime: string | null;
+  endTime: string | null;
+  days: string[];
+}
+
+export interface InventoryReferenceDataDto {
+  rateLines: InventoryRateLineDto[];
+  programs: InventoryProgramDto[];
+  slots: InventoryScheduleSlotDto[];
+}
+
+export interface InventorySlotDto {
+  id: string;
+  rateCardLineId: string;
+  programId: string | null;
+  slotId: string | null;
+  serviceDate: string;
+  startTime: string;
+  endTime: string;
+  capacity: number;
+  reservedUnits: number;
+  availableUnits: number;
+  status: 'OPEN' | 'CLOSED';
+  notes: string | null;
+  formatLabel: string;
+  category: string;
+  rateCardName: string;
+  channel: string;
+  daypart: string;
+  grossPrice: number;
+  currency: string;
+  supportLabel: string;
+  programLabel: string | null;
+}
+
+export interface InventoryReservationDto {
+  id: string;
+  inventorySlotId: string;
+  quoteRequestId: string;
+  quantity: number;
+  status: 'HELD' | 'CONFIRMED' | 'EXPIRED';
+  expiresAt: string | null;
+  notes: string | null;
+  reference: string;
+  companyName: string;
+  serviceDate: string;
+  startTime: string;
+  endTime: string;
+  formatLabel: string;
+  supportLabel: string;
+}
+
+export const inventoryApi = {
+  referenceData: () => request<InventoryReferenceDataDto>('/inventory/reference-data'),
+  slots: (from: string, to: string, status?: 'OPEN' | 'CLOSED') => {
+    const params = new URLSearchParams({ from, to });
+    if (status) params.set('status', status);
+    return request<InventorySlotDto[]>(`/inventory/slots?${params.toString()}`);
+  },
+  createSlot: (payload: {
+    rateCardLineId: string;
+    programId: string | null;
+    slotId: string | null;
+    serviceDate: string;
+    startTime: string;
+    endTime: string;
+    capacity: number;
+    notes: string | null;
+  }) => request<{ id: string }>('/inventory/slots', {
+    method: 'POST',
+    body: JSON.stringify(payload),
+  }),
+  updateSlot: (id: string, payload: { capacity: number; status: 'OPEN' | 'CLOSED'; notes: string | null }) =>
+    request<{ id: string; capacity: number; status: string }>(`/inventory/slots/${id}`, {
+      method: 'PATCH',
+      body: JSON.stringify(payload),
+    }),
+  reservations: () => request<InventoryReservationDto[]>('/inventory/reservations'),
+  createReservation: (slotId: string, payload: { reference: string; quantity: number; notes: string | null }) =>
+    request<{ id: string }>(`/inventory/slots/${slotId}/reservations`, {
+      method: 'POST',
+      body: JSON.stringify(payload),
+    }),
+  updateReservation: (id: string, status: 'CONFIRMED' | 'RELEASED') =>
+    request<{ id: string; status: string }>(`/inventory/reservations/${id}`, {
+      method: 'PATCH',
+      body: JSON.stringify({ status }),
+    }),
+};
+
+// ── Tableau de bord décisionnel ──────────────────────────────────────────────
+
+export interface ExecutiveDashboardDto {
+  period: { from: string; to: string };
+  kpis: {
+    acceptedAmountHT: number;
+    sentPipelineHT: number;
+    acceptedQuotes: number;
+    sentQuotes: number;
+    quoteConversionRate: number;
+    requestsTotal: number;
+    requestsPending: number;
+    projectsWon: number;
+    projectsOpen: number;
+    inventoryCapacity: number;
+    inventoryReserved: number;
+    inventoryAvailable: number;
+    inventoryOccupancyRate: number;
+    inventoryOpenSlots: number;
+    inventoryClosedSlots: number;
+  };
+  monthlyTrend: Array<{ month: string; acceptedAmountHT: number }>;
+  topClients: Array<{ name: string; acceptedAmountHT: number; acceptedQuotes: number }>;
+  commercialPerformance: Array<{
+    name: string;
+    sentQuotes: number;
+    acceptedQuotes: number;
+    acceptedAmountHT: number;
+  }>;
+  quoteStatuses: Array<{ status: string; count: number }>;
+  inventoryBySupport: Array<{
+    label: string;
+    capacity: number;
+    reserved: number;
+    available: number;
+    occupancyRate: number;
+  }>;
+}
+
+export const executiveDashboardApi = {
+  overview: (from: string, to: string) => {
+    const params = new URLSearchParams({ from, to });
+    return request<ExecutiveDashboardDto>(`/executive-dashboard/overview?${params.toString()}`);
+  },
+};
