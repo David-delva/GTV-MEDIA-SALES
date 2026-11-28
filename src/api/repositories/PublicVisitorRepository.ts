@@ -349,6 +349,10 @@ export class PublicVisitorRepository {
         throw new AppError('EMAIL_VERIFICATION_REQUIRED', 'Vérifiez votre adresse e-mail avant de transmettre le devis.', 400);
       }
 
+      await client.query(
+        'SELECT pg_advisory_xact_lock(hashtext($1))',
+        [`visitor-profile:${submission.contact.email.toLowerCase()}`]
+      );
       const existingContact = await client.query(
         `SELECT c.id AS contact_id, c.advertiser_id, a.company_name, c.full_name,
                 c.email, c.phone, a.city
