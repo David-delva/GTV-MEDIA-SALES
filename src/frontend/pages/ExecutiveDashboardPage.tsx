@@ -56,7 +56,7 @@ export function ExecutiveDashboardPage() {
     if (!data) return [];
     const item = data.kpis;
     return [
-      { label: 'Devis acceptés · HT', value: formatMoney(item.acceptedAmountHT), detail: `${item.acceptedQuotes} devis acceptés`, accent: 'text-emerald-700' },
+      { label: 'Devis acceptés · HT', value: formatMoney(item.acceptedAmountHT, data.currency), detail: `${item.acceptedQuotes} devis acceptés`, accent: 'text-emerald-700' },
       { label: 'Pipeline · devis envoyés', value: formatMoney(item.sentPipelineHT), detail: `${item.sentQuotes} devis en attente de décision`, accent: 'text-[#0055B8]' },
       { label: 'Conversion des devis', value: `${item.quoteConversionRate.toLocaleString('fr-FR')} %`, detail: 'Acceptés / (envoyés + acceptés)', accent: 'text-slate-900' },
       { label: 'Demandes à traiter', value: String(item.requestsPending), detail: `${item.requestsTotal} demandes reçues sur la période`, accent: 'text-slate-900' },
@@ -99,7 +99,7 @@ export function ExecutiveDashboardPage() {
                     })}
                   </div>
                 )}
-                <div className="mt-3 flex items-center justify-between text-[11px] text-slate-400"><span>Montants en XAF HT</span><span>{data.period.from} → {data.period.to}</span></div>
+                <div className="mt-3 flex items-center justify-between text-[11px] text-slate-400"><span>Montants en {data.currency} HT</span><span>{data.period.from} → {data.period.to}</span></div>
               </article>
 
               <article className="surface-card p-5 sm:p-6">
@@ -122,14 +122,14 @@ export function ExecutiveDashboardPage() {
                 <p className="text-xs font-bold uppercase tracking-wide text-[#0055B8]">Annonceurs</p><h2 className="mt-1 text-lg font-bold text-slate-900">Principaux clients</h2>
                 {data.topClients.length === 0 ? <Empty text="Aucun devis accepté sur la période." /> : <div className="mt-4 space-y-4">{data.topClients.map((client, index) => {
                   const max = Math.max(...data.topClients.map((item) => item.acceptedAmountHT), 1);
-                  return <div key={client.name}><div className="mb-1 flex items-center justify-between gap-3 text-sm"><span className="min-w-0 truncate font-semibold text-slate-700">{index + 1}. {client.name}</span><strong className="shrink-0 text-slate-900">{formatMoney(client.acceptedAmountHT)}</strong></div><div className="h-2 rounded-full bg-slate-100"><div className="h-2 rounded-full bg-[#0055B8]" style={{ width: `${(client.acceptedAmountHT / max) * 100}%` }} /></div><p className="mt-1 text-[11px] text-slate-400">{client.acceptedQuotes} devis accepté(s)</p></div>;
+                  return <div key={client.name}><div className="mb-1 flex items-center justify-between gap-3 text-sm"><span className="min-w-0 truncate font-semibold text-slate-700">{index + 1}. {client.name}</span><strong className="shrink-0 text-slate-900">{formatMoney(client.acceptedAmountHT, data.currency)}</strong></div><div className="h-2 rounded-full bg-slate-100"><div className="h-2 rounded-full bg-[#0055B8]" style={{ width: `${(client.acceptedAmountHT / max) * 100}%` }} /></div><p className="mt-1 text-[11px] text-slate-400">{client.acceptedQuotes} devis accepté(s)</p></div>;
                 })}</div>}
               </article>
 
               <article className="surface-card p-5 sm:p-6">
                 <p className="text-xs font-bold uppercase tracking-wide text-[#009A44]">Équipe commerciale</p><h2 className="mt-1 text-lg font-bold text-slate-900">Performance par commercial</h2>
                 {data.commercialPerformance.length === 0 ? <Empty text="Aucune activité de devis attribuée sur la période." /> : (
-                  <div className="mt-4 overflow-x-auto"><table className="w-full min-w-[420px] text-left text-sm"><thead className="border-b border-slate-100 text-[10px] uppercase tracking-wide text-slate-400"><tr><th className="pb-2">Commercial</th><th className="pb-2 text-right">Envoyés</th><th className="pb-2 text-right">Acceptés</th><th className="pb-2 text-right">Montant HT</th></tr></thead><tbody className="divide-y divide-slate-100">{data.commercialPerformance.map((person) => <tr key={person.name}><td className="py-3 font-semibold text-slate-700">{person.name}</td><td className="py-3 text-right">{person.sentQuotes}</td><td className="py-3 text-right">{person.acceptedQuotes}</td><td className="py-3 text-right font-bold text-slate-900">{formatMoney(person.acceptedAmountHT)}</td></tr>)}</tbody></table></div>
+                  <div className="mt-4 overflow-x-auto"><table className="w-full min-w-[420px] text-left text-sm"><thead className="border-b border-slate-100 text-[10px] uppercase tracking-wide text-slate-400"><tr><th className="pb-2">Commercial</th><th className="pb-2 text-right">Envoyés</th><th className="pb-2 text-right">Acceptés</th><th className="pb-2 text-right">Montant HT</th></tr></thead><tbody className="divide-y divide-slate-100">{data.commercialPerformance.map((person) => <tr key={person.name}><td className="py-3 font-semibold text-slate-700">{person.name}</td><td className="py-3 text-right">{person.sentQuotes}</td><td className="py-3 text-right">{person.acceptedQuotes}</td><td className="py-3 text-right font-bold text-slate-900">{formatMoney(person.acceptedAmountHT, data.currency)}</td></tr>)}</tbody></table></div>
                 )}
               </article>
             </section>
@@ -148,5 +148,5 @@ export function ExecutiveDashboardPage() {
 function Empty({ text }: { text: string }) { return <div className="mt-5 rounded-xl bg-slate-50 px-4 py-8 text-center text-sm text-slate-500">{text}</div>; }
 function localDate() { const now=new Date(); return `${now.getFullYear()}-${String(now.getMonth()+1).padStart(2,'0')}-${String(now.getDate()).padStart(2,'0')}`; }
 function addDays(value:string, days:number) { const date=new Date(`${value}T12:00:00`); date.setDate(date.getDate()+days); const y=date.getFullYear(); const m=String(date.getMonth()+1).padStart(2,'0'); const d=String(date.getDate()).padStart(2,'0'); return `${y}-${m}-${d}`; }
-function formatMoney(value:number) { return new Intl.NumberFormat('fr-FR',{maximumFractionDigits:0}).format(value)+' XAF'; }
+function formatMoney(value:number, currency:string) { return new Intl.NumberFormat('fr-FR',{maximumFractionDigits:0}).format(value)+` ${currency}`; }
 function compactMoney(value:number) { return new Intl.NumberFormat('fr-FR',{notation:'compact',maximumFractionDigits:1}).format(value); }

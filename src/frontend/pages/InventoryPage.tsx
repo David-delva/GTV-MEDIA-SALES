@@ -75,7 +75,7 @@ export function InventoryPage() {
   const programOptions = useMemo(() => (references?.programs ?? []).filter((program) =>
     !selectedLine?.supportId || program.supportId === selectedLine.supportId
   ), [references, selectedLine]);
-  const scheduleOptions = useMemo(() => (references?.slots ?? []).filter((item) => item.programId === programId), [references, programId]);
+  const scheduleOptions = useMemo(() => (references?.slots ?? []).filter((item) => item.programId === programId && item.startTime && item.endTime), [references, programId]);
   const selectedReservationSlot = slots.find((item) => item.id === reservationSlotId);
   const reservableRequests = requests.filter((item) => !['REFUSE', 'EXPIRE', 'CLOS'].includes(item.status));
   const openSlots = slots.filter((item) => item.status === 'OPEN');
@@ -229,11 +229,11 @@ export function InventoryPage() {
                 </label>
                 <label className="text-xs font-semibold text-slate-600">
                   Début
-                  <input required type="time" value={startTime} onChange={(event) => setStartTime(event.target.value)} className={inputClass + ' mt-2'} />
+                  <input required type="time" value={startTime} onChange={(event) => { setSlotId(''); setStartTime(event.target.value); }} className={inputClass + ' mt-2'} />
                 </label>
                 <label className="text-xs font-semibold text-slate-600">
                   Fin
-                  <input required type="time" value={endTime} onChange={(event) => setEndTime(event.target.value)} className={inputClass + ' mt-2'} />
+                  <input required type="time" value={endTime} onChange={(event) => { setSlotId(''); setEndTime(event.target.value); }} className={inputClass + ' mt-2'} />
                 </label>
                 <label className="text-xs font-semibold text-slate-600">
                   Capacité (unités)

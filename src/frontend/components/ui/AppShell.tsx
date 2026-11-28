@@ -51,7 +51,7 @@ export function AppShell({
           <GtvLogo />
         </Link>
 
-        <nav className="order-3 flex h-9 w-full items-center gap-1 sm:order-none sm:ml-10 sm:h-full sm:w-auto" aria-label="Navigation principale">
+        <nav className="order-3 flex h-9 w-full items-center gap-1 overflow-x-auto sm:order-none sm:ml-10 sm:h-full sm:w-auto" aria-label="Navigation principale">
           <Link
             to="/projects"
             className={`relative flex h-full items-center px-3 text-sm font-semibold transition-colors ${

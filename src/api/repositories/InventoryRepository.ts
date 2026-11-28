@@ -22,8 +22,6 @@ export class InventoryRepository {
          JOIN format f ON f.id = rcl.format_id
          LEFT JOIN support s ON s.id = rcl.support_id
          WHERE card.status = 'ACTIVE'
-           AND card.valid_from <= CURRENT_DATE
-           AND (card.valid_to IS NULL OR card.valid_to >= CURRENT_DATE)
            AND f.is_active = TRUE
          ORDER BY COALESCE(s.label, rcl.channel), f.label, rcl.daypart, card.name`
       ),
@@ -170,7 +168,8 @@ export class InventoryRepository {
          AND (rc.valid_to IS NULL OR rc.valid_to >= $4::date)
          AND ($2::uuid IS NULL OR (p.id IS NOT NULL AND
               (rcl.support_id IS NULL OR rcl.support_id = p.support_id)))
-         AND ($3::uuid IS NULL OR ($2::uuid IS NOT NULL AND sl.id IS NOT NULL))
+         AND ($3::uuid IS NULL OR ($2::uuid IS NOT NULL AND sl.id IS NOT NULL
+              AND sl.start_time = $5::time AND sl.end_time = $6::time))
        RETURNING id`,
       [
         input.rateCardLineId, input.programId, input.slotId, input.serviceDate,
@@ -243,7 +242,7 @@ export class InventoryRepository {
        LEFT JOIN support s ON s.id = rcl.support_id
        JOIN quote_request qr ON qr.id = res.quote_request_id
        JOIN advertiser a ON a.id = qr.advertiser_id
-       WHERE res.status IN ('HELD', 'CONFIRMED')
+       WHERE (res.status = 'CONFIRMED' OR (res.status = 'HELD' AND res.expires_at > NOW()))
        ORDER BY inv.service_date, inv.start_time, res.created_at DESC
        LIMIT 250`
     );

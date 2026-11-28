@@ -42,7 +42,8 @@ export class ExecutiveDashboardRepository {
            COALESCE(SUM(total_ht) FILTER (WHERE status = 'SENT'), 0) AS sent_pipeline_ht,
            COUNT(*) FILTER (WHERE status = 'ACCEPTED')::integer AS accepted_quotes,
            COUNT(*) FILTER (WHERE status = 'SENT')::integer AS sent_quotes,
-           COUNT(*)::integer AS total_quotes
+           COUNT(*)::integer AS total_quotes,
+           COALESCE((SELECT value #>> '{}' FROM setting WHERE key = 'currency'), 'XAF') AS currency
          FROM latest_quotes
          WHERE event_at::date BETWEEN $1::date AND $2::date`,
         params
@@ -165,6 +166,7 @@ export class ExecutiveDashboardRepository {
 
     return {
       period,
+      currency: String(quotes.currency ?? 'XAF'),
       kpis: {
         acceptedAmountHT: Number(quotes.accepted_amount_ht ?? 0),
         sentPipelineHT: Number(quotes.sent_pipeline_ht ?? 0),

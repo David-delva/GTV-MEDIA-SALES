@@ -570,6 +570,7 @@ export const inventoryApi = {
 
 export interface ExecutiveDashboardDto {
   period: { from: string; to: string };
+  currency: string;
   kpis: {
     acceptedAmountHT: number;
     sentPipelineHT: number;
