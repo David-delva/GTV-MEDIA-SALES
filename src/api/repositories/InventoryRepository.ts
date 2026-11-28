@@ -22,6 +22,7 @@ export class InventoryRepository {
          JOIN format f ON f.id = rcl.format_id
          LEFT JOIN support s ON s.id = rcl.support_id
          WHERE card.status = 'ACTIVE'
+           AND (card.valid_to IS NULL OR card.valid_to >= CURRENT_DATE)
            AND f.is_active = TRUE
          ORDER BY COALESCE(s.label, rcl.channel), f.label, rcl.daypart, card.name`
       ),

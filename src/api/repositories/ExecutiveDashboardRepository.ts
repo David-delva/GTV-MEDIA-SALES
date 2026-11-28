@@ -113,9 +113,7 @@ export class ExecutiveDashboardRepository {
            COUNT(*) FILTER (WHERE status = 'CLOSED_WON')::integer AS won,
            COUNT(*) FILTER (WHERE status = 'CLOSED_LOST')::integer AS lost,
            COUNT(*) FILTER (WHERE status NOT IN ('CLOSED_WON','CLOSED_LOST'))::integer AS open
-         FROM project
-         WHERE created_at::date BETWEEN $1::date AND $2::date`,
-        params
+         FROM project` 
       ),
       this.db.query(
         `SELECT

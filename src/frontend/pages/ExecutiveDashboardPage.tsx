@@ -61,7 +61,7 @@ export function ExecutiveDashboardPage() {
       { label: 'Conversion des devis', value: `${item.quoteConversionRate.toLocaleString('fr-FR')} %`, detail: 'Acceptés / (envoyés + acceptés)', accent: 'text-slate-900' },
       { label: 'Demandes à traiter', value: String(item.requestsPending), detail: `${item.requestsTotal} demandes reçues sur la période`, accent: 'text-slate-900' },
       { label: 'Occupation inventaire', value: `${item.inventoryOccupancyRate.toLocaleString('fr-FR')} %`, detail: `${item.inventoryAvailable} unité(s) disponibles`, accent: 'text-slate-900' },
-      { label: 'Projets gagnés', value: String(item.projectsWon), detail: `${item.projectsOpen} projets encore ouverts`, accent: 'text-emerald-700' },
+      { label: 'Projets gagnés · portefeuille', value: String(item.projectsWon), detail: `${item.projectsOpen} projets ouverts actuellement`, accent: 'text-emerald-700' },
     ];
   }, [data]);
 
@@ -99,7 +99,7 @@ export function ExecutiveDashboardPage() {
                     })}
                   </div>
                 )}
-                <div className="mt-3 flex items-center justify-between text-[11px] text-slate-400"><span>Montants en {data.currency} HT</span><span>{data.period.from} → {data.period.to}</span></div>
+                <div className="mt-3 flex items-center justify-between text-[11px] text-slate-400"><span>Montants en {data.currency} HT · projets : stock actuel du portefeuille</span><span>{data.period.from} → {data.period.to}</span></div>
               </article>
 
               <article className="surface-card p-5 sm:p-6">
