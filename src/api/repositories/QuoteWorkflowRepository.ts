@@ -234,7 +234,8 @@ export class QuoteWorkflowRepository {
       if (!request) throw new AppError('QUOTE_REQUEST_NOT_FOUND', 'Demande introuvable.', 404);
       const plan = Array.isArray(request.plan_snapshot) ? request.plan_snapshot : [];
       if (!plan.length || plan.length > 100) throw new AppError('QUOTE_PLAN_EMPTY', 'Le plan média est vide ou invalide.', 400);
-      const lines = plan.map((raw: Record<string, unknown>, index: number) => {
+      type QuoteLineData = { label: string; formatId: string | null; quantity: number; unitPrice: number; discount: number; total: number; currency: string };
+      const lines: QuoteLineData[] = plan.map((raw: Record<string, unknown>, index: number): QuoteLineData => {
         const quantity = Number(raw.quantity);
         const unitPrice = Number(raw.grossPriceUnit);
         const discountMax = Number(raw.discountMaxPct ?? 0);
