@@ -6,6 +6,9 @@ function createHarness(repositoryOverrides: Record<string, unknown> = {}) {
     getCatalog: jest.fn(),
     scoreOptions: jest.fn(),
     submit: jest.fn().mockResolvedValue({ reference: 'GTV-DEMO-1', token: 'opaque-token' }),
+    createEmailChallenge: jest.fn().mockResolvedValue(undefined),
+    invalidateEmailChallenge: jest.fn().mockResolvedValue(undefined),
+    verifyEmailChallenge: jest.fn(),
     track: jest.fn(),
     findRequests: jest.fn(),
     updateRequestStatus: jest.fn(),
@@ -22,6 +25,10 @@ function createHarness(repositoryOverrides: Record<string, unknown> = {}) {
 
 const validPayload = {
   rateCardId: null,
+  emailVerification: {
+    challengeId: '40000000-0000-4000-8000-000000000001',
+    token: 'A'.repeat(43),
+  },
   brief: {
     objective: 'NOTORIETE',
     targetSegment: null,
@@ -32,11 +39,14 @@ const validPayload = {
   },
   contact: {
     companyName: 'DEMO_FICTIF',
-    fullName: 'DEMO_FICTIF',
+    fullName: 'DEMO FICTIF',
+    firstName: 'DEMO',
+    lastName: 'FICTIF',
     email: 'visitor@example.invalid',
-    phone: null,
+    phone: '+241 77000000',
     city: null,
     consentMarketing: false,
+    saveProfile: false,
   },
   selections: [],
   message: null,
@@ -152,6 +162,32 @@ describe('PublicVisitorController', () => {
     );
 
     expect(repository.submit).not.toHaveBeenCalled();
+    expect(next).toHaveBeenCalledWith(expect.objectContaining({ statusCode: 400 }));
+  });
+
+  test('rejects malformed verification codes before querying the repository', async () => {
+    const { controller, repository, response, next } = createHarness();
+
+    await controller.verifyEmailCode(
+      { body: { challengeId: '40000000-0000-4000-8000-000000000001', code: '12AB56' } } as Request,
+      response as unknown as Response,
+      next as NextFunction
+    );
+
+    expect(repository.verifyEmailChallenge).not.toHaveBeenCalled();
+    expect(next).toHaveBeenCalledWith(expect.objectContaining({ statusCode: 400 }));
+  });
+
+  test('rejects invalid email addresses before creating a verification challenge', async () => {
+    const { controller, repository, response, next } = createHarness();
+
+    await controller.startEmailVerification(
+      { body: { email: 'not-an-email' }, ip: '127.0.0.1' } as unknown as Request,
+      response as unknown as Response,
+      next as NextFunction
+    );
+
+    expect(repository.createEmailChallenge).not.toHaveBeenCalled();
     expect(next).toHaveBeenCalledWith(expect.objectContaining({ statusCode: 400 }));
   });
 

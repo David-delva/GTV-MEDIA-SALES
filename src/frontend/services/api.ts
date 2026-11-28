@@ -343,6 +343,7 @@ export interface VisitorCatalogDto {
 
 export interface VisitorRequestPayload {
     rateCardId: string | null;
+    emailVerification: { challengeId: string; token: string };
     brief: {
       objective: string;
       targetSegment: string | null;
@@ -354,10 +355,13 @@ export interface VisitorRequestPayload {
     contact: {
       companyName: string;
       fullName: string;
+      firstName: string | null;
+      lastName: string | null;
       email: string;
       phone: string | null;
       city: string | null;
       consentMarketing: boolean;
+      saveProfile: boolean;
     };
     selections: Array<{
       rateCardId: string;
@@ -392,8 +396,35 @@ export interface VisitorInboxItem extends VisitorTrackedRequest {
   phone: string | null;
 }
 
+export interface VisitorEmailStartDto {
+  challengeId: string;
+  message: string;
+}
+
+export interface VisitorEmailVerifyDto {
+  email: string;
+  isExisting: boolean;
+  profile: {
+    fullName: string;
+    companyName: string;
+    phone: string | null;
+    city: string | null;
+  } | null;
+  verificationToken: string;
+}
+
 export const visitorApi = {
     catalog: () => request<VisitorCatalogDto>('/public/catalog'),
+    startEmailVerification: (email: string) =>
+      request<VisitorEmailStartDto>('/public/email/start', {
+        method: 'POST',
+        body: JSON.stringify({ email }),
+      }),
+    verifyEmailCode: (challengeId: string, code: string) =>
+      request<VisitorEmailVerifyDto>('/public/email/verify', {
+        method: 'POST',
+        body: JSON.stringify({ challengeId, code }),
+      }),
     score: (
       rateCardId: string | null,
       targetSegment: string | null,

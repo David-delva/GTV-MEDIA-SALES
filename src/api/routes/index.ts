@@ -59,6 +59,8 @@ export function buildRouter(db: Pool): Router {
 
   // ── Espace visiteur (public, sans compte obligatoire) ────────────────────────
   router.get('/public/catalog', visitorCtrl.catalog);
+  router.post('/public/email/start', visitorCtrl.startEmailVerification);
+  router.post('/public/email/verify', visitorCtrl.verifyEmailCode);
   router.post('/public/scoring/batch', visitorCtrl.score);
   router.post('/public/quote-requests', visitorCtrl.submitRequest);
   router.get('/public/quote-requests/:token', visitorCtrl.trackRequest);

@@ -1,6 +1,7 @@
-import { createHash, randomBytes } from 'node:crypto';
+import { createHash, randomBytes, timingSafeEqual } from 'node:crypto';
 import { nanoid } from 'nanoid';
 import { Pool, PoolClient } from 'pg';
+import { AppError } from '../errors/AppError';
 
 export interface VisitorBrief {
   objective: string;
@@ -14,10 +15,13 @@ export interface VisitorBrief {
 export interface VisitorContact {
   companyName: string;
   fullName: string;
+  firstName: string | null;
+  lastName: string | null;
   email: string;
   phone: string | null;
   city: string | null;
   consentMarketing: boolean;
+  saveProfile: boolean;
 }
 
 export interface VisitorSelection {
@@ -30,6 +34,7 @@ export interface VisitorSelection {
 
 export interface VisitorSubmission {
   rateCardId: string | null;
+  emailVerification: { challengeId: string; token: string };
   brief: VisitorBrief;
   contact: VisitorContact;
   selections: VisitorSelection[];
@@ -152,6 +157,128 @@ export class PublicVisitorRepository {
     return results;
   }
 
+  async createEmailChallenge(id: string, email: string, codeHash: string, ipHash: string): Promise<void> {
+    const client = await this.db.connect();
+    try {
+      await client.query('BEGIN');
+      const lockKeys = [`email:${email}`, `ip:${ipHash}`].sort();
+      for (const key of lockKeys) {
+        await client.query('SELECT pg_advisory_xact_lock(hashtext($1))', [key]);
+      }
+      await client.query(`DELETE FROM visitor_email_challenge WHERE created_at < NOW() - INTERVAL '7 days'`);
+      const limits = await client.query(
+        `SELECT
+           COUNT(*) FILTER (WHERE email = $1) AS email_count,
+           COUNT(*) FILTER (WHERE ip_hash = $2) AS ip_count
+         FROM visitor_email_challenge
+         WHERE created_at > NOW() - INTERVAL '15 minutes'`,
+        [email, ipHash]
+      );
+      if (Number(limits.rows[0]?.email_count ?? 0) >= 5 || Number(limits.rows[0]?.ip_count ?? 0) >= 20) {
+        throw new AppError('RATE_LIMITED', 'Trop de demandes de vérification. Réessayez dans quelques minutes.', 429);
+      }
+      await client.query(
+        `INSERT INTO visitor_email_challenge (id, email, code_hash, ip_hash, expires_at)
+         VALUES ($1, $2, $3, $4, NOW() + INTERVAL '10 minutes')`,
+        [id, email, codeHash, ipHash]
+      );
+      await client.query('COMMIT');
+    } catch (error) {
+      await client.query('ROLLBACK');
+      throw error;
+    } finally {
+      client.release();
+    }
+  }
+
+  async invalidateEmailChallenge(id: string): Promise<void> {
+    await this.db.query(
+      `UPDATE visitor_email_challenge
+       SET consumed_at = NOW()
+       WHERE id = $1 AND consumed_at IS NULL`,
+      [id]
+    );
+  }
+
+  async verifyEmailChallenge(
+    id: string,
+    codeHash: string,
+    verificationTokenHash: string
+  ): Promise<{
+    email: string;
+    isExisting: boolean;
+    profile: { fullName: string; companyName: string; phone: string | null; city: string | null } | null;
+  } | null> {
+    const client = await this.db.connect();
+    try {
+      await client.query('BEGIN');
+      const challenge = await client.query(
+        `SELECT email, code_hash, attempts, verified_at, consumed_at
+         FROM visitor_email_challenge
+         WHERE id = $1 AND expires_at > NOW()
+         FOR UPDATE`,
+        [id]
+      );
+      const row = challenge.rows[0];
+      if (!row || row.consumed_at || row.verified_at || Number(row.attempts) >= 5) {
+        await client.query('COMMIT');
+        return null;
+      }
+
+      const storedHash = Buffer.from(String(row.code_hash), 'hex');
+      const suppliedHash = Buffer.from(codeHash, 'hex');
+      const valid = storedHash.length === suppliedHash.length && timingSafeEqual(storedHash, suppliedHash);
+      if (!valid) {
+        await client.query(
+          'UPDATE visitor_email_challenge SET attempts = attempts + 1 WHERE id = $1',
+          [id]
+        );
+        await client.query('COMMIT');
+        return null;
+      }
+
+      await client.query(
+        `UPDATE visitor_email_challenge
+         SET verified_at = NOW(), verified_token_hash = $2,
+             expires_at = NOW() + INTERVAL '1 hour'
+         WHERE id = $1`,
+        [id, verificationTokenHash]
+      );
+
+      const existing = await client.query(
+        `SELECT c.full_name, c.phone, a.company_name, a.city
+         FROM contact c
+         JOIN advertiser a ON a.id = c.advertiser_id
+         WHERE lower(c.email) = $1
+           AND c.is_visitor_profile = TRUE
+           AND c.deleted_at IS NULL
+           AND a.deleted_at IS NULL
+         ORDER BY c.created_at DESC
+         LIMIT 1`,
+        [row.email]
+      );
+      await client.query('COMMIT');
+      const profile = existing.rows[0]
+        ? {
+            fullName: existing.rows[0].full_name as string,
+            companyName: existing.rows[0].company_name as string,
+            phone: existing.rows[0].phone as string | null,
+            city: existing.rows[0].city as string | null,
+          }
+        : null;
+      return {
+        email: row.email as string,
+        isExisting: Boolean(profile),
+        profile,
+      };
+    } catch (error) {
+      await client.query('ROLLBACK');
+      throw error;
+    } finally {
+      client.release();
+    }
+  }
+
   async submit(submission: VisitorSubmission): Promise<{ reference: string; token: string }> {
     const client = await this.db.connect();
     const rawToken = randomBytes(32).toString('base64url');
@@ -203,23 +330,80 @@ export class PublicVisitorRepository {
 
       const selectedRateCardIds = [...new Set(snapshotLines.map((line) => line.rateCardId as string))];
       const activeRateCardId = selectedRateCardIds.length === 1 ? selectedRateCardIds[0] : null;
-      const advertiser = await client.query(
-        `INSERT INTO advertiser (company_name, sector_code, city)
-         VALUES ($1, $2, $3) RETURNING id`,
-        [submission.contact.companyName, submission.brief.sectorCode, submission.contact.city]
+      const tokenHashForVerification = createHash('sha256')
+        .update(submission.emailVerification.token)
+        .digest('hex');
+      const verifiedChallenge = await client.query(
+        `SELECT id
+         FROM visitor_email_challenge
+         WHERE id = $1
+           AND email = $2
+           AND verified_token_hash = $3
+           AND verified_at IS NOT NULL
+           AND consumed_at IS NULL
+           AND expires_at > NOW()
+         FOR UPDATE`,
+        [submission.emailVerification.challengeId, submission.contact.email.toLowerCase(), tokenHashForVerification]
+      );
+      if (!verifiedChallenge.rows[0]) {
+        throw new AppError('EMAIL_VERIFICATION_REQUIRED', 'Vérifiez votre adresse e-mail avant de transmettre le devis.', 400);
+      }
+
+      const existingContact = await client.query(
+        `SELECT c.id AS contact_id, c.advertiser_id, a.company_name, c.full_name,
+                c.email, c.phone, a.city
+         FROM contact c
+         JOIN advertiser a ON a.id = c.advertiser_id
+         WHERE lower(c.email) = $1
+           AND c.is_visitor_profile = TRUE
+           AND c.deleted_at IS NULL
+           AND a.deleted_at IS NULL
+         ORDER BY c.created_at DESC
+         LIMIT 1
+         FOR SHARE OF c, a`,
+        [submission.contact.email.toLowerCase()]
       );
 
-      const contact = await client.query(
-        `INSERT INTO contact
-           (advertiser_id, full_name, email, phone, consent_marketing)
-         VALUES ($1, $2, $3, $4, $5) RETURNING id`,
-        [
-          advertiser.rows[0].id,
-          submission.contact.fullName,
-          submission.contact.email,
-          submission.contact.phone,
-          submission.contact.consentMarketing,
-        ]
+      let advertiserId: string;
+      let contactId: string;
+      if (existingContact.rows[0]) {
+        advertiserId = existingContact.rows[0].advertiser_id as string;
+        contactId = existingContact.rows[0].contact_id as string;
+      } else {
+        const firstName = submission.contact.firstName?.trim() ?? '';
+        const lastName = submission.contact.lastName?.trim() ?? '';
+        const phone = submission.contact.phone?.trim() ?? '';
+        const phoneDigits = phone.replace(/\D/g, '');
+        if (!firstName || !lastName || !phone ||
+            !/^[+0-9().\s-]{7,30}$/.test(phone) ||
+            phoneDigits.length < 7 || phoneDigits.length > 15) {
+          throw new AppError('VISITOR_PROFILE_VALIDATION', 'Le nom, le prénom et un numéro de téléphone valide sont obligatoires pour un nouveau profil.', 400);
+        }
+        const advertiser = await client.query(
+          `INSERT INTO advertiser (company_name, sector_code, city)
+           VALUES ($1, $2, $3) RETURNING id`,
+          [submission.contact.companyName || 'Particulier', submission.brief.sectorCode, submission.contact.city]
+        );
+        advertiserId = advertiser.rows[0].id as string;
+        const contact = await client.query(
+          `INSERT INTO contact
+             (advertiser_id, full_name, email, phone, consent_marketing, is_visitor_profile)
+           VALUES ($1, $2, $3, $4, $5, $6) RETURNING id`,
+          [
+            advertiserId,
+            `${firstName} ${lastName}`,
+            submission.contact.email,
+            submission.contact.phone,
+            submission.contact.consentMarketing,
+            submission.contact.saveProfile,
+          ]
+        );
+        contactId = contact.rows[0].id as string;
+      }
+
+      await client.query(
+        `UPDATE visitor_email_challenge SET consumed_at = NOW() WHERE id = $1`,
+        [submission.emailVerification.challengeId]
       );
 
       const briefJson = JSON.stringify(submission.brief);
@@ -232,8 +416,8 @@ export class PublicVisitorRepository {
          RETURNING id`,
         [
           reference,
-          advertiser.rows[0].id,
-          contact.rows[0].id,
+          advertiserId,
+          contactId,
           submission.brief.objective,
           submission.message,
           briefJson,
