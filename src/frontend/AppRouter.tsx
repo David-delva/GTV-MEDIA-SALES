@@ -17,6 +17,7 @@ const VisitorRequestInboxPage = lazy(() => import('./pages/VisitorRequestInboxPa
 const AdminPage = lazy(() => import('./pages/AdminPage').then((m) => ({ default: m.AdminPage })));
 const InventoryPage = lazy(() => import('./pages/InventoryPage').then((m) => ({ default: m.InventoryPage })));
 const ExecutiveDashboardPage = lazy(() => import('./pages/ExecutiveDashboardPage').then((m) => ({ default: m.ExecutiveDashboardPage })));
+const CommercialPipelinePage = lazy(() => import('./pages/CommercialPipelinePage').then((m) => ({ default: m.CommercialPipelinePage })));
 
 function RequireAuth({ children }: { children: React.ReactNode }) {
   const isAuthenticated = useAuthStore((s) => s.isAuthenticated);
@@ -76,6 +77,7 @@ export function AppRouter() {
           <Route path="/admin" element={<RequireAdmin><AdminPage /></RequireAdmin>} />
           <Route path="/inventaire-publicitaire" element={<RequireRoles allowed={['ADMIN', 'COMMERCIAL']}><InventoryPage /></RequireRoles>} />
           <Route path="/direction" element={<RequireRoles allowed={['ADMIN', 'VIEWER']}><ExecutiveDashboardPage /></RequireRoles>} />
+          <Route path="/pipeline-commercial" element={<RequireRoles allowed={['ADMIN', 'COMMERCIAL']}><CommercialPipelinePage /></RequireRoles>} />
           <Route path="/projects" element={<RequireAuth><ProjectListPage /></RequireAuth>} />
           <Route path="/projects/:id" element={<RequireAuth><WorkspaceRoute /></RequireAuth>} />
           <Route path="/projects/:id/submit" element={<RequireAuth><SubmitRoute /></RequireAuth>} />

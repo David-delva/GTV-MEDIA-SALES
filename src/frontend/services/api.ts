@@ -378,6 +378,7 @@ export interface VisitorTrackedRequest {
     status: string;
     submittedAt: string;
     brief: VisitorRequestPayload['brief'];
+    latestQuote?: { id: string; number: string | null; version: number; status: string; totalHT: number; totalTTC: number; currency: string; validUntil: string | null } | null;
     plan: Array<Omit<VisitorRequestPayload['selections'][number], 'rateCardId'> & {
       rateCardId?: string;
       formatLabel: string;
@@ -445,6 +446,11 @@ export const visitorApi = {
       request<{ reference: string; status: string }>(
         `/visitor/quote-requests/${encodeURIComponent(reference)}/status`,
         { method: 'PATCH', body: JSON.stringify({ status }) }
+      ),
+    decideQuote: (token: string, quoteId: string, decision: 'ACCEPTED' | 'REFUSED', reason?: string) =>
+      request<{ reference: string; quoteId: string; status: string }>(
+        `/public/quotes/${encodeURIComponent(token)}/decision`,
+        { method: 'POST', body: JSON.stringify({ quoteId, decision, reason }) }
       ),
 };
 
@@ -612,3 +618,188 @@ export const executiveDashboardApi = {
     return request<ExecutiveDashboardDto>(`/executive-dashboard/overview?${params.toString()}`);
   },
 };
+
+
+// ── Pipeline commercial et devis PDF ─────────────────────────────────────────
+
+export interface QuoteWorkflowDto {
+  id: string;
+  reference: string;
+  status: string;
+  submittedAt: string | null;
+  firstReplyAt: string | null;
+  slaDueAt: string | null;
+  nextFollowUpAt: string | null;
+  objective: string | null;
+  brief: Record<string, unknown>;
+  plan: Array<{
+    formatId: string;
+    formatLabel: string;
+    channel: string;
+    daypart: string;
+    quantity: number;
+    grossPriceUnit: number;
+    grossTotal: number;
+    discountMaxPct?: number;
+    currency: string;
+  }>;
+  assignedTo: string | null;
+  assigneeName: string | null;
+  companyName: string;
+  city: string | null;
+  fullName: string;
+  email: string;
+  phone: string | null;
+  responseOverdue: boolean;
+  followUpOverdue: boolean;
+  latestQuote: {
+    id: string;
+    number: string | null;
+    version: number;
+    status: string;
+    totalHT: number;
+    totalTTC: number;
+    currency: string;
+    validUntil: string | null;
+  } | null;
+}
+
+export interface QuotePipelineMetrics {
+  total: number;
+  unassigned: number;
+  overdueResponses: number;
+  overdueFollowUps: number;
+  activeQuotes: number;
+  won: number;
+  lost: number;
+}
+
+export interface QuoteActivityDto {
+  id: string;
+  type: string;
+  fromStatus: string | null;
+  toStatus: string | null;
+  note: string | null;
+  metadata: unknown;
+  actorName: string | null;
+  createdAt: string;
+}
+
+export interface QuoteFollowUpDto {
+  id: string;
+  reference: string;
+  companyName: string;
+  note: string;
+  dueAt: string;
+  automatic: boolean;
+  assigneeName: string | null;
+}
+
+export interface CommercialUserDto {
+  id: string;
+  name: string;
+  email: string;
+  role: string;
+}
+
+export interface QuoteVersionDto {
+  id: string;
+  number: string | null;
+  version: number;
+  status: string;
+  totalHT: number;
+  totalTTC: number;
+  tvaRate: number;
+  currency: string;
+  validUntil: string | null;
+  createdAt: string;
+  approvedAt: string | null;
+  sentAt: string | null;
+}
+
+export interface CommercialTargetDto {
+  userId: string;
+  name: string;
+  targetWonCount: number;
+  targetAmountHT: number;
+  wonCount: number;
+  wonAmountHT: number;
+  monthStart: string;
+}
+
+export interface CreatedQuoteDto {
+  id: string;
+  number: string;
+  version: number;
+  totalHT: number;
+  totalTTC: number;
+  tvaRate: number;
+  currency: string;
+  validUntil: string;
+  status: string;
+}
+
+export const quoteWorkflowApi = {
+  list: (search = '') => request<{ items: QuoteWorkflowDto[]; metrics: QuotePipelineMetrics }>(
+    `/commercial/pipeline${search ? `?search=${encodeURIComponent(search)}` : ''}`
+  ),
+  users: () => request<CommercialUserDto[]>('/commercial/pipeline/users'),
+  quoteVersions: (reference: string) => request<QuoteVersionDto[]>(`/commercial/pipeline/${encodeURIComponent(reference)}/quotes`),
+  targets: (monthStart?: string) => request<CommercialTargetDto[]>(`/commercial/pipeline/targets${monthStart ? `?month=${encodeURIComponent(monthStart)}` : ''}`),
+  setTarget: (userId: string, payload: { monthStart: string; targetWonCount: number; targetAmountHT: number }) =>
+    request<CommercialTargetDto>(`/commercial/pipeline/targets/${userId}`, { method: 'PUT', body: JSON.stringify(payload) }),
+  updateStatus: (reference: string, status: string, note?: string) =>
+    request<{ reference: string; status: string }>(`/commercial/pipeline/${encodeURIComponent(reference)}/status`, {
+      method: 'PATCH', body: JSON.stringify({ status, note }),
+    }),
+  assign: (reference: string, assignedTo: string) =>
+    request<{ reference: string; assignedTo: string }>(`/commercial/pipeline/${encodeURIComponent(reference)}/assignment`, {
+      method: 'PATCH', body: JSON.stringify({ assignedTo }),
+    }),
+  activities: (reference: string) =>
+    request<QuoteActivityDto[]>(`/commercial/pipeline/${encodeURIComponent(reference)}/activities`),
+  addActivity: (reference: string, note: string) =>
+    request<QuoteActivityDto>(`/commercial/pipeline/${encodeURIComponent(reference)}/activities`, {
+      method: 'POST', body: JSON.stringify({ note }),
+    }),
+  followUps: () => request<QuoteFollowUpDto[]>('/commercial/follow-ups'),
+  createFollowUp: (reference: string, dueAt: string, note: string) =>
+    request<QuoteFollowUpDto>(`/commercial/pipeline/${encodeURIComponent(reference)}/follow-ups`, {
+      method: 'POST', body: JSON.stringify({ dueAt, note }),
+    }),
+  completeFollowUp: (id: string) =>
+    request<{ id: string; reference: string; completed: boolean }>(`/commercial/follow-ups/${id}/complete`, { method: 'PATCH' }),
+  createQuote: (reference: string, payload: { discounts: number[]; validityDays: number; conditions: string | null }) =>
+    request<CreatedQuoteDto>(`/commercial/pipeline/${encodeURIComponent(reference)}/quotes`, {
+      method: 'POST', body: JSON.stringify(payload),
+    }),
+  approveQuote: (id: string) => request<{ id: string; status: string }>(`/commercial/quotes/${id}/approve`, { method: 'POST' }),
+  sendQuote: (id: string) => request<{ id: string; status: string }>(`/commercial/quotes/${id}/send`, { method: 'POST' }),
+};
+
+export async function downloadQuotePdf(id: string, publicToken?: string): Promise<void> {
+  const token = localStorage.getItem('gtv_token');
+  const path = publicToken
+    ? `/public/quotes/${encodeURIComponent(publicToken)}/${encodeURIComponent(id)}/pdf`
+    : `/commercial/quotes/${encodeURIComponent(id)}/pdf`;
+  const response = await fetch(`${BASE_URL}${path}`, {
+    headers: !publicToken && token ? { Authorization: `Bearer ${token}` } : {},
+  });
+  if (!response.ok) {
+    let message = `Impossible de télécharger le devis (${response.status}).`;
+    try {
+      const body = await response.json() as { error?: { message?: string } };
+      message = body.error?.message ?? message;
+    } catch { /* PDF endpoints may return an empty error body. */ }
+    throw new ApiError('QUOTE_PDF_DOWNLOAD_FAILED', message, response.status);
+  }
+  const blob = await response.blob();
+  const url = URL.createObjectURL(blob);
+  const link = document.createElement('a');
+  link.href = url;
+  link.download = `devis-${id}.pdf`;
+  document.body.appendChild(link);
+  link.click();
+  link.remove();
+  window.setTimeout(() => URL.revokeObjectURL(url), 1000);
+}

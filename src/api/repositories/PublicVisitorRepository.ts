@@ -295,7 +295,7 @@ export class PublicVisitorRepository {
           throw new Error('La grille tarifaire active a changé. Rechargez les offres.');
         }
         const { rows } = await client.query(
-          `SELECT rcl.gross_price, rcl.currency, f.label AS format_label,
+          `SELECT rcl.gross_price, rcl.discount_max_pct, rcl.currency, f.label AS format_label,
                   card.name AS rate_card_name
            FROM rate_card_line rcl
            JOIN format f ON f.id = rcl.format_id
@@ -323,6 +323,7 @@ export class PublicVisitorRepository {
           rateCardName: rows[0].rate_card_name as string,
           formatLabel: rows[0].format_label as string,
           grossPriceUnit: unitPrice,
+          discountMaxPct: Number(rows[0].discount_max_pct),
           currency: rows[0].currency as string,
           grossTotal,
         });
@@ -415,8 +416,8 @@ export class PublicVisitorRepository {
       const request = await client.query(
         `INSERT INTO quote_request
            (reference, project_id, advertiser_id, contact_id, objective, message,
-            campaign_brief, plan_snapshot, rate_card_id, status, submitted_at)
-         VALUES ($1, NULL, $2, $3, $4, $5, $6::jsonb, $7::jsonb, $8, 'SOUMISE', NOW())
+            campaign_brief, plan_snapshot, rate_card_id, status, submitted_at, sla_due_at, last_activity_at)
+         VALUES ($1, NULL, $2, $3, $4, $5, $6::jsonb, $7::jsonb, $8, 'SOUMISE', NOW(), NOW() + INTERVAL '24 hours', NOW())
          RETURNING id`,
         [
           reference,
@@ -459,7 +460,11 @@ export class PublicVisitorRepository {
          AND t.expires_at > NOW()
          AND qr.deleted_at IS NULL
        RETURNING qr.reference, qr.status, qr.submitted_at,
-                 qr.campaign_brief, qr.plan_snapshot`,
+                 qr.campaign_brief, qr.plan_snapshot,
+                 (SELECT jsonb_build_object('id', q.id, 'number', q.quote_number, 'version', q.version,
+                    'status', q.status, 'totalHT', q.total_ht, 'totalTTC', q.total_ttc,
+                    'currency', q.currency, 'validUntil', q.valid_until)
+                  FROM quote q WHERE q.quote_request_id = qr.id ORDER BY q.version DESC LIMIT 1) AS latest_quote`,
       [tokenHash]
     );
     if (!rows[0]) return null;
@@ -469,6 +474,7 @@ export class PublicVisitorRepository {
       submittedAt: rows[0].submitted_at,
       brief: rows[0].campaign_brief,
       plan: rows[0].plan_snapshot,
+      latestQuote: rows[0].latest_quote ?? null,
     };
   }
 
