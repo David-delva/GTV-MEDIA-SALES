@@ -10,7 +10,7 @@
     "build:frontend": "vite build",
     "start": "node dist/server.js",
     "test": "jest --coverage",
-    "typecheck": "tsc --noEmit",
+    "typecheck": "tsc --project tsconfig.server.json --noEmit",
     "typecheck:fe": "tsc --project tsconfig.frontend.json --noEmit"
   },
   "dependencies": {

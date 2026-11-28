@@ -57,7 +57,7 @@ export function ExecutiveDashboardPage() {
     const item = data.kpis;
     return [
       { label: 'Devis acceptés · HT', value: formatMoney(item.acceptedAmountHT, data.currency), detail: `${item.acceptedQuotes} devis acceptés`, accent: 'text-emerald-700' },
-      { label: 'Pipeline · devis envoyés', value: formatMoney(item.sentPipelineHT), detail: `${item.sentQuotes} devis en attente de décision`, accent: 'text-[#0055B8]' },
+      { label: 'Pipeline · devis envoyés', value: formatMoney(item.sentPipelineHT, data.currency), detail: `${item.sentQuotes} devis en attente de décision`, accent: 'text-[#0055B8]' },
       { label: 'Conversion des devis', value: `${item.quoteConversionRate.toLocaleString('fr-FR')} %`, detail: 'Acceptés / (envoyés + acceptés)', accent: 'text-slate-900' },
       { label: 'Demandes à traiter', value: String(item.requestsPending), detail: `${item.requestsTotal} demandes reçues sur la période`, accent: 'text-slate-900' },
       { label: 'Occupation inventaire', value: `${item.inventoryOccupancyRate.toLocaleString('fr-FR')} %`, detail: `${item.inventoryAvailable} unité(s) disponibles`, accent: 'text-slate-900' },
@@ -93,7 +93,7 @@ export function ExecutiveDashboardPage() {
                       const height = month.acceptedAmountHT > 0 ? Math.max(8, (month.acceptedAmountHT / maxTrend) * 170) : 3;
                       return <div key={month.month} className="flex min-w-[34px] flex-1 flex-col items-center justify-end gap-2">
                         <span className="max-w-full truncate text-[9px] font-medium text-slate-400">{month.acceptedAmountHT > 0 ? compactMoney(month.acceptedAmountHT) : '—'}</span>
-                        <div title={formatMoney(month.acceptedAmountHT)} className="w-full max-w-10 rounded-t-md bg-[#0055B8]" style={{ height: `${height}px` }} />
+                        <div title={formatMoney(month.acceptedAmountHT, data.currency)} className="w-full max-w-10 rounded-t-md bg-[#0055B8]" style={{ height: `${height}px` }} />
                         <span className="text-[9px] font-semibold text-slate-500">{month.month.slice(5)}</span>
                       </div>;
                     })}
