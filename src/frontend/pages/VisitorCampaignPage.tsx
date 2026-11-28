@@ -44,11 +44,16 @@ type BriefState = {
 type ContactState = {
   companyName: string;
   fullName: string;
+  firstName: string;
+  lastName: string;
   email: string;
   phone: string;
   city: string;
   consentMarketing: boolean;
+  saveProfile: boolean;
 };
+
+type EmailStage = 'email' | 'personal' | 'campaign';
 
 const EMPTY_BRIEF: BriefState = {
   objective: '',
@@ -62,10 +67,13 @@ const EMPTY_BRIEF: BriefState = {
 const EMPTY_CONTACT: ContactState = {
   companyName: '',
   fullName: '',
+  firstName: '',
+  lastName: '',
   email: '',
   phone: '',
   city: '',
   consentMarketing: false,
+  saveProfile: false,
 };
 
 const optionKey = (line: Pick<VisitorCatalogLine, 'formatId' | 'daypart' | 'channel'> & { rateCardId?: string }) =>
@@ -82,6 +90,14 @@ export function VisitorCampaignPage() {
   const [productSearch, setProductSearch] = useState('');
   const [scores, setScores] = useState<ScoredOptionDto[]>([]);
   const [step, setStep] = useState(1);
+  const [emailStage, setEmailStage] = useState<EmailStage>('email');
+  const [emailDraft, setEmailDraft] = useState('');
+  const [challengeEmail, setChallengeEmail] = useState('');
+  const [emailChallengeId, setEmailChallengeId] = useState<string | null>(null);
+  const [emailVerificationToken, setEmailVerificationToken] = useState<string | null>(null);
+  const [otpCode, setOtpCode] = useState('');
+  const [emailBusy, setEmailBusy] = useState(false);
+  const [existingClient, setExistingClient] = useState(false);
   const [loadingCatalog, setLoadingCatalog] = useState(true);
   const [scoring, setScoring] = useState(false);
   const [submitting, setSubmitting] = useState(false);
@@ -206,6 +222,105 @@ export function VisitorCampaignPage() {
     });
   };
 
+  const startEmailVerification = async (event: React.FormEvent) => {
+    event.preventDefault();
+    const email = emailDraft.trim().toLowerCase();
+    if (!/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(email)) {
+      setError('Saisissez une adresse e-mail valide.');
+      return;
+    }
+    setEmailBusy(true);
+    setError(null);
+    try {
+      const { data } = await visitorApi.startEmailVerification(email);
+      setEmailChallengeId(data.challengeId);
+      setChallengeEmail(email);
+      setOtpCode('');
+    } catch (err) {
+      setError(err instanceof Error ? err.message : 'Le code de vérification ne peut pas être envoyé.');
+    } finally {
+      setEmailBusy(false);
+    }
+  };
+
+  const verifyEmailCode = async (event: React.FormEvent) => {
+    event.preventDefault();
+    if (!emailChallengeId || emailDraft.trim().toLowerCase() !== challengeEmail) {
+      setError('L’adresse e-mail a changé. Demandez un nouveau code.');
+      setEmailChallengeId(null);
+      return;
+    }
+    if (!/^\d{6}$/.test(otpCode.trim())) {
+      setError('Saisissez le code à six chiffres reçu par e-mail.');
+      return;
+    }
+    setEmailBusy(true);
+    setError(null);
+    try {
+      const { data } = await visitorApi.verifyEmailCode(emailChallengeId, otpCode.trim());
+      setEmailVerificationToken(data.verificationToken);
+      setEmailDraft(data.email);
+      if (data.isExisting && data.profile) {
+        const names = data.profile.fullName.trim().split(/\s+/);
+        setContact({
+          ...EMPTY_CONTACT,
+          email: data.email,
+          companyName: data.profile.companyName,
+          fullName: data.profile.fullName,
+          firstName: names[0] ?? '',
+          lastName: names.slice(1).join(' '),
+          phone: data.profile.phone ?? '',
+          city: data.profile.city ?? '',
+          saveProfile: true,
+        });
+        setExistingClient(true);
+        setEmailStage('campaign');
+      } else {
+        setContact({ ...EMPTY_CONTACT, email: data.email });
+        setExistingClient(false);
+        setEmailStage('personal');
+      }
+      setStep(1);
+    } catch (err) {
+      setError(err instanceof Error ? err.message : 'Le code est invalide ou a expiré.');
+    } finally {
+      setEmailBusy(false);
+    }
+  };
+
+  const submitPersonalInfo = (event: React.FormEvent) => {
+    event.preventDefault();
+    const firstName = contact.firstName.trim();
+    const lastName = contact.lastName.trim();
+    const phone = contact.phone.trim();
+    const digits = phone.replace(/\D/g, '');
+    if (!firstName || !lastName) {
+      setError('Renseignez votre nom et votre prénom.');
+      return;
+    }
+    if (!/^[+0-9().\s-]{7,30}$/.test(phone) || digits.length < 7 || digits.length > 15) {
+      setError('Saisissez un numéro de téléphone valide.');
+      return;
+    }
+    setContact({ ...contact, fullName: `${firstName} ${lastName}`, email: challengeEmail });
+    setError(null);
+    setStep(1);
+    setEmailStage('campaign');
+  };
+
+  const changeEmail = () => {
+    setEmailDraft(contact.email || emailDraft);
+    setEmailChallengeId(null);
+    setEmailVerificationToken(null);
+    setChallengeEmail('');
+    setOtpCode('');
+    setExistingClient(false);
+    setContact(EMPTY_CONTACT);
+    setEmailStage('email');
+    setStep(1);
+    setError(null);
+  };
+
   const submitRequest = async (event: React.FormEvent) => {
     event.preventDefault();
     if (!brief.objective) {
@@ -213,8 +328,13 @@ export function VisitorCampaignPage() {
       setStep(2);
       return;
     }
-    if (!contact.companyName.trim() || !contact.fullName.trim() || !contact.email.trim()) {
-      setError('Renseignez votre organisation, votre nom et votre adresse e-mail.');
+    if (!emailChallengeId || !emailVerificationToken) {
+      setError('Vérifiez votre adresse e-mail avant de transmettre la demande.');
+      setEmailStage('email');
+      return;
+    }
+    if (!contact.fullName.trim() || (!existingClient && !contact.phone.trim()) || !contact.email.trim()) {
+      setError('Vos coordonnées vérifiées sont incomplètes. Vérifiez votre profil.');
       return;
     }
     setSubmitting(true);
@@ -222,6 +342,7 @@ export function VisitorCampaignPage() {
     const selectedRateCardIds = [...new Set(selectedLines.map(({ line }) => line.rateCardId))];
     const payload: VisitorRequestPayload = {
       rateCardId: selectedRateCardIds.length === 1 ? selectedRateCardIds[0] : null,
+      emailVerification: { challengeId: emailChallengeId, token: emailVerificationToken },
       brief: {
         objective: brief.objective,
         targetSegment: brief.targetSegment || null,
@@ -231,12 +352,15 @@ export function VisitorCampaignPage() {
         sectorCode: brief.sectorCode.trim() || null,
       },
       contact: {
-        companyName: contact.companyName.trim(),
+        companyName: contact.companyName.trim() || 'Particulier',
         fullName: contact.fullName.trim(),
-        email: contact.email.trim(),
-        phone: contact.phone.trim() || null,
+        email: contact.email.trim().toLowerCase(),
+        phone: contact.phone.trim(),
+        firstName: contact.firstName.trim() || null,
+        lastName: contact.lastName.trim() || null,
         city: contact.city.trim() || null,
         consentMarketing: contact.consentMarketing,
+        saveProfile: contact.saveProfile,
       },
       selections: selectedLines.map(({ line, quantity }) => ({
         rateCardId: line.rateCardId,
@@ -287,22 +411,38 @@ export function VisitorCampaignPage() {
           </div>
         </section>
 
-        <div className="mt-6" aria-label={`Étape ${step} sur 4`}>
-          <div className="mb-2 flex items-center justify-between text-xs font-semibold text-slate-400">
-            <span>Votre parcours annonceur</span>
-            <span>Étape {step} sur 4</span>
+        {emailStage === 'campaign' ? (
+          <div className="mt-6" aria-label={`Étape ${step} sur 4`}>
+            <div className="mb-2 flex items-center justify-between text-xs font-semibold text-slate-400">
+              <span>Votre parcours annonceur · {contact.email}</span>
+              <button type="button" onClick={changeEmail} className="text-[#0055B8] hover:underline">Changer d’e-mail</button>
+            </div>
+            <div className="grid grid-cols-4 gap-2">
+              {['Découvrir', 'Brief', 'Récapitulatif', 'Finalisation'].map((label, index) => (
+                <div key={label}>
+                  <div className={`h-1.5 rounded-full ${index + 1 <= step ? 'bg-[#0055B8]' : 'bg-slate-200'}`} />
+                  <p className={`mt-2 hidden text-[11px] font-semibold sm:block ${index + 1 === step ? 'text-[#0055B8]' : 'text-slate-400'}`}>
+                    {label}
+                  </p>
+                </div>
+              ))}
+            </div>
           </div>
-          <div className="grid grid-cols-4 gap-2">
-            {['Découvrir', 'Brief', 'Récapitulatif', 'Coordonnées'].map((label, index) => (
-              <div key={label}>
-                <div className={`h-1.5 rounded-full ${index + 1 <= step ? 'bg-[#0055B8]' : 'bg-slate-200'}`} />
-                <p className={`mt-2 hidden text-[11px] font-semibold sm:block ${index + 1 === step ? 'text-[#0055B8]' : 'text-slate-400'}`}>
-                  {label}
-                </p>
-              </div>
-            ))}
+        ) : (
+          <div className="mt-6" aria-label="Vérification de votre adresse e-mail">
+            <div className="mb-2 flex items-center justify-between text-xs font-semibold text-slate-400">
+              <span>Avant de composer votre campagne</span>
+              <span>{emailStage === 'email' ? 'Étape 1 sur 2' : 'Étape 2 sur 2'}</span>
+            </div>
+            <div className="grid grid-cols-2 gap-2">
+              <div className={`h-1.5 rounded-full ${emailStage === 'email' ? 'bg-[#0055B8]' : 'bg-[#009A44]'}`} />
+              <div className={`h-1.5 rounded-full ${emailStage === 'personal' ? 'bg-[#0055B8]' : 'bg-slate-200'}`} />
+            </div>
+            <p className="mt-2 text-[11px] font-semibold text-slate-500">
+              {emailStage === 'email' ? 'Adresse e-mail' : 'Informations personnelles'}
+            </p>
           </div>
-        </div>
+        )}
 
         {error && (
           <div role="alert" className="mt-5 rounded-xl border border-red-200 bg-red-50 px-4 py-3 text-sm text-red-700">
@@ -310,7 +450,104 @@ export function VisitorCampaignPage() {
           </div>
         )}
 
-        {step === 2 && (
+        {emailStage === 'email' && (
+          <section className="surface-card mt-6 p-5 sm:p-7">
+            <SectionHeading number="01" title="Commençons par votre e-mail" description="Nous vérifions votre adresse pour retrouver un profil existant ou préparer vos informations personnelles." />
+            <form onSubmit={startEmailVerification} className="mt-6 max-w-xl space-y-4">
+              <Field label="Adresse e-mail" required>
+                <input
+                  className="form-control"
+                  type="email"
+                  required
+                  maxLength={150}
+                  value={emailDraft}
+                  onChange={(event) => {
+                    setEmailDraft(event.target.value);
+                    if (emailChallengeId) {
+                      setEmailChallengeId(null);
+                      setChallengeEmail('');
+                      setOtpCode('');
+                    }
+                  }}
+                  autoComplete="email"
+                  placeholder="nom@entreprise.com"
+                />
+              </Field>
+              <button type="submit" disabled={emailBusy} className="h-11 rounded-lg bg-[#0055B8] px-5 text-sm font-bold text-white transition hover:bg-[#00338D] disabled:opacity-60">
+                {emailBusy ? 'Envoi en cours…' : emailChallengeId ? 'Renvoyer un code' : 'Recevoir un code de vérification'}
+              </button>
+            </form>
+            {emailChallengeId && (
+              <form onSubmit={verifyEmailCode} className="mt-6 max-w-xl border-t border-slate-200 pt-5">
+                <p className="text-sm leading-6 text-slate-600">Un code à six chiffres a été envoyé à <strong>{challengeEmail}</strong>. Il est valable pendant 10 minutes.</p>
+                <div className="mt-4">
+                  <Field label="Code de vérification" required>
+                    <input
+                      className="form-control max-w-xs tracking-[0.3em]"
+                      inputMode="numeric"
+                      autoComplete="one-time-code"
+                      pattern="[0-9]{6}"
+                      maxLength={6}
+                      required
+                      value={otpCode}
+                      onChange={(event) => setOtpCode(event.target.value.replace(/\D/g, '').slice(0, 6))}
+                      placeholder="000000"
+                    />
+                  </Field>
+                </div>
+                <div className="mt-5 flex flex-wrap gap-3">
+                  <button type="submit" disabled={emailBusy || otpCode.length !== 6} className="h-11 rounded-lg bg-[#0055B8] px-5 text-sm font-bold text-white transition hover:bg-[#00338D] disabled:opacity-60">
+                    {emailBusy ? 'Vérification…' : 'Vérifier mon adresse'}
+                  </button>
+                  <button type="button" onClick={() => { setEmailChallengeId(null); setChallengeEmail(''); setOtpCode(''); }} className="h-11 rounded-lg border border-slate-200 px-5 text-sm font-semibold text-slate-600 hover:bg-slate-50">
+                    Modifier l’adresse
+                  </button>
+                </div>
+              </form>
+            )}
+          </section>
+        )}
+
+        {emailStage === 'personal' && (
+          <form onSubmit={submitPersonalInfo} className="surface-card mt-6 p-5 sm:p-7">
+            <SectionHeading number="02" title="Vos informations personnelles" description="Ces informations seront utilisées pour traiter ce devis. La mémorisation du profil est facultative." />
+            <div className="mt-6 grid gap-5 sm:grid-cols-2">
+              <Field label="Adresse e-mail" required>
+                <input className="form-control cursor-not-allowed bg-slate-100 text-slate-500" type="email" value={contact.email} readOnly aria-readonly="true" />
+              </Field>
+              <Field label="Nom" required>
+                <input className="form-control" required maxLength={75} value={contact.lastName} onChange={(event) => setContact({ ...contact, lastName: event.target.value })} autoComplete="family-name" />
+              </Field>
+              <Field label="Prénom" required>
+                <input className="form-control" required maxLength={75} value={contact.firstName} onChange={(event) => setContact({ ...contact, firstName: event.target.value })} autoComplete="given-name" />
+              </Field>
+              <Field label="Numéro de téléphone" required>
+                <input className="form-control" type="tel" required minLength={7} maxLength={30} value={contact.phone} onChange={(event) => setContact({ ...contact, phone: event.target.value })} autoComplete="tel" placeholder="+241 …" />
+              </Field>
+              <Field label="Organisation" optional>
+                <input className="form-control" maxLength={200} value={contact.companyName} onChange={(event) => setContact({ ...contact, companyName: event.target.value })} autoComplete="organization" placeholder="Particulier ou nom de l’entreprise" />
+              </Field>
+              <Field label="Ville" optional>
+                <input className="form-control" maxLength={100} value={contact.city} onChange={(event) => setContact({ ...contact, city: event.target.value })} autoComplete="address-level2" />
+              </Field>
+            </div>
+            <label className="mt-5 flex cursor-pointer items-start gap-3 text-sm leading-6 text-slate-600">
+              <input
+                type="checkbox"
+                checked={contact.saveProfile}
+                onChange={(event) => setContact({ ...contact, saveProfile: event.target.checked })}
+                className="mt-1 h-4 w-4 accent-[#0055B8]"
+              />
+              <span><strong>Mémoriser mes informations pour mes prochains devis.</strong> Cette option est facultative. Sans cette option, les informations restent associées à la demande de devis pour permettre son traitement.</span>
+            </label>
+            <div className="mt-7 flex flex-col-reverse justify-between gap-3 sm:flex-row">
+              <button type="button" onClick={changeEmail} className="h-11 rounded-lg border border-slate-200 px-5 text-sm font-semibold text-slate-600 hover:bg-slate-50">Modifier l’adresse e-mail</button>
+              <button type="submit" className="h-11 rounded-lg bg-[#0055B8] px-5 text-sm font-bold text-white transition hover:bg-[#00338D]">Continuer vers les offres</button>
+            </div>
+          </form>
+        )}
+
+        {emailStage === 'campaign' && step === 2 && (
           <section className="surface-card mt-6 p-5 sm:p-7">
             <SectionHeading number="02" title="Parlez-nous de votre campagne" description="Indiquez votre objectif et les informations que vous connaissez. Les champs facultatifs peuvent rester vides." />
 
@@ -398,7 +635,7 @@ export function VisitorCampaignPage() {
           </section>
         )}
 
-        {step === 1 && (
+        {emailStage === 'campaign' && step === 1 && (
           <section className="mt-6 pb-24 lg:pb-0">
             <div className="mb-5 flex flex-col justify-between gap-3 sm:flex-row sm:items-end">
               <div>
@@ -729,7 +966,7 @@ export function VisitorCampaignPage() {
           </section>
         )}
 
-        {step === 3 && (
+        {emailStage === 'campaign' && step === 3 && (
           <section className="surface-card mt-6 p-5 sm:p-7">
             <SectionHeading
               number="03"
@@ -803,30 +1040,40 @@ export function VisitorCampaignPage() {
           </section>
         )}
 
-        {step === 4 && (
+        {emailStage === 'campaign' && step === 4 && (
           <form onSubmit={submitRequest} className="surface-card mt-6 p-5 sm:p-7">
-            <SectionHeading number="04" title="Vos coordonnées" description="Un commercial GTV utilisera ces informations pour répondre à votre demande." />
-            <div className="mt-6 grid gap-5 sm:grid-cols-2">
-              <Field label="Organisation" required>
-                <input className="form-control" required maxLength={200} value={contact.companyName} onChange={(event) => setContact({ ...contact, companyName: event.target.value })} autoComplete="organization" />
-              </Field>
-              <Field label="Nom et prénom" required>
-                <input className="form-control" required maxLength={150} value={contact.fullName} onChange={(event) => setContact({ ...contact, fullName: event.target.value })} autoComplete="name" />
-              </Field>
-              <Field label="Adresse e-mail" required>
-                <input className="form-control" type="email" required maxLength={150} value={contact.email} onChange={(event) => setContact({ ...contact, email: event.target.value })} autoComplete="email" />
-              </Field>
-              <Field label="Téléphone" optional>
-                <input className="form-control" type="tel" maxLength={30} value={contact.phone} onChange={(event) => setContact({ ...contact, phone: event.target.value })} autoComplete="tel" />
-              </Field>
-              <Field label="Ville" optional>
-                <input className="form-control" maxLength={100} value={contact.city} onChange={(event) => setContact({ ...contact, city: event.target.value })} autoComplete="address-level2" />
-              </Field>
+            <SectionHeading number="04" title="Finalisez votre demande" description="Votre adresse a été vérifiée. Contrôlez les coordonnées associées à votre demande puis transmettez votre brief à l’équipe GTV." />
+            <div className="mt-6 grid gap-4 rounded-xl border border-slate-200 bg-slate-50 p-4 sm:grid-cols-2">
+              <div>
+                <p className="text-xs font-semibold uppercase tracking-wide text-slate-400">Adresse e-mail vérifiée</p>
+                <p className="mt-1 break-all text-sm font-semibold text-slate-800">{contact.email}</p>
+              </div>
+              <div>
+                <p className="text-xs font-semibold uppercase tracking-wide text-slate-400">Nom complet</p>
+                <p className="mt-1 text-sm font-semibold text-slate-800">{contact.fullName}</p>
+              </div>
+              <div>
+                <p className="text-xs font-semibold uppercase tracking-wide text-slate-400">Téléphone</p>
+                <p className="mt-1 text-sm font-semibold text-slate-800">{contact.phone}</p>
+              </div>
+              <div>
+                <p className="text-xs font-semibold uppercase tracking-wide text-slate-400">Organisation</p>
+                <p className="mt-1 text-sm font-semibold text-slate-800">{contact.companyName || 'Particulier'}</p>
+              </div>
             </div>
+
+            {!existingClient && (
+              <button type="button" onClick={() => setEmailStage('personal')} className="mt-3 text-xs font-semibold text-[#0055B8] hover:underline">
+                Modifier mes informations personnelles
+              </button>
+            )}
+            <button type="button" onClick={changeEmail} className="ml-4 mt-3 text-xs font-semibold text-[#0055B8] hover:underline">
+              Utiliser une autre adresse e-mail
+            </button>
 
             <Field label="Précisions sur votre besoin" optional>
               <textarea
-                className="form-control min-h-28 resize-y"
+                className="form-control mt-2 min-h-28 resize-y"
                 maxLength={2000}
                 value={message}
                 onChange={(event) => setMessage(event.target.value)}

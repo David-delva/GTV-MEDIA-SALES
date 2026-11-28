@@ -1,5 +1,7 @@
 import { Request, Response, NextFunction } from 'express';
-import { Errors } from '../errors/AppError';
+import { createHash, createHmac, randomBytes, randomInt, randomUUID } from 'node:crypto';
+import { AppError, Errors } from '../errors/AppError';
+import { sendVerificationCode } from '../../utils/smtpMailer';
 import { PublicVisitorRepository, VisitorSubmission } from '../repositories/PublicVisitorRepository';
 
 const OBJECTIVES = new Set([
@@ -88,6 +90,85 @@ export class PublicVisitorController {
     }
   };
 
+  startEmailVerification = async (req: Request, res: Response, next: NextFunction): Promise<void> => {
+    try {
+      if (!req.body || typeof req.body !== 'object' || Array.isArray(req.body)) {
+        return next(Errors.validation({ field: 'body' }));
+      }
+      const email = normalizeEmail((req.body as Record<string, unknown>).email);
+      if (!email || email.length > 150 || !/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(email)) {
+        return next(Errors.validation({ field: 'email' }));
+      }
+
+      const secret = getEmailOtpSecret();
+      const challengeId = randomUUID();
+      const code = randomInt(100_000, 1_000_000).toString();
+      const codeHash = createHmac('sha256', secret).update(`${challengeId}:${code}`).digest('hex');
+      const ipHash = createHmac('sha256', secret).update(req.ip || 'unknown').digest('hex');
+
+      await this.repository.createEmailChallenge(challengeId, email, codeHash, ipHash);
+      try {
+        await sendVerificationCode(email, code);
+      } catch {
+        await this.repository.invalidateEmailChallenge(challengeId);
+        return next(new AppError(
+          'EMAIL_DELIVERY_FAILED',
+          'Le service de vérification par e-mail est momentanément indisponible.',
+          503
+        ));
+      }
+
+      // Same response for known and unknown addresses: do not expose account existence.
+      res.status(202).json({
+        success: true,
+        data: {
+          challengeId,
+          message: 'Si cette adresse peut recevoir un code, un message vient de lui être envoyé.',
+        },
+      });
+    } catch (error) {
+      next(error);
+    }
+  };
+
+  verifyEmailCode = async (req: Request, res: Response, next: NextFunction): Promise<void> => {
+    try {
+      if (!req.body || typeof req.body !== 'object' || Array.isArray(req.body)) {
+        return next(Errors.validation({ field: 'body' }));
+      }
+      const body = req.body as Record<string, unknown>;
+      const challengeId = typeof body.challengeId === 'string' ? body.challengeId : '';
+      const code = typeof body.code === 'string' ? body.code.trim() : '';
+      if (!UUID_PATTERN.test(challengeId) || !/^\d{6}$/.test(code)) {
+        return next(Errors.validation({ field: 'challengeId/code' }));
+      }
+
+      const secret = getEmailOtpSecret();
+      const codeHash = createHmac('sha256', secret).update(`${challengeId}:${code}`).digest('hex');
+      const verificationToken = randomBytes(32).toString('base64url');
+      const tokenHash = createHash('sha256').update(verificationToken).digest('hex');
+      const result = await this.repository.verifyEmailChallenge(challengeId, codeHash, tokenHash);
+      if (!result) {
+        return next(Errors.validation({
+          field: 'code',
+          message: 'Code incorrect, expiré ou déjà utilisé. Demandez un nouveau code.',
+        }));
+      }
+
+      res.json({
+        success: true,
+        data: {
+          email: result.email,
+          isExisting: result.isExisting,
+          profile: result.profile,
+          verificationToken,
+        },
+      });
+    } catch (error) {
+      next(error);
+    }
+  };
+
   submitRequest = async (req: Request, res: Response, next: NextFunction): Promise<void> => {
     try {
       if (!req.body || typeof req.body !== 'object' || Array.isArray(req.body)) {
@@ -102,15 +183,29 @@ export class PublicVisitorController {
         return next(Errors.validation({ field: 'rateCardId' }));
       }
 
-      const requiredContact = ['companyName', 'fullName', 'email'];
+      const emailVerification = body.emailVerification as Record<string, unknown> | undefined;
+      if (!emailVerification || typeof emailVerification.challengeId !== 'string' ||
+          !UUID_PATTERN.test(emailVerification.challengeId) ||
+          typeof emailVerification.token !== 'string' ||
+          !/^[A-Za-z0-9_-]{40,60}$/.test(emailVerification.token)) {
+        return next(Errors.validation({ field: 'emailVerification' }));
+      }
+
+      const requiredContact = ['email'];
       const contactMissing = requiredContact.filter(
         (key) => typeof contact?.[key] !== 'string' || !(contact[key] as string).trim()
       );
       if (contactMissing.length) {
         return next(Errors.validation({ required: contactMissing }));
       }
-      if (!contact || !/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(String(contact.email)) ||
-          String(contact.email).length > 150) {
+      const phoneValue = typeof contact?.phone === 'string' ? contact.phone.trim() : '';
+      const phoneDigits = phoneValue.replace(/\D/g, '');
+      if (!contact || !/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(normalizeEmail(contact.email)) ||
+          normalizeEmail(contact.email).length > 150 ||
+          (phoneValue && (!/^[+0-9().\s-]{7,30}$/.test(phoneValue) || phoneDigits.length < 7 || phoneDigits.length > 15)) ||
+          (contact.firstName !== undefined && contact.firstName !== null && typeof contact.firstName !== 'string') ||
+          (contact.lastName !== undefined && contact.lastName !== null && typeof contact.lastName !== 'string') ||
+          (contact.companyName !== undefined && contact.companyName !== null && typeof contact.companyName !== 'string')) {
         return next(Errors.validation({ field: 'contact.email' }));
       }
       if (
@@ -186,6 +281,10 @@ export class PublicVisitorController {
 
       const submission: VisitorSubmission = {
         rateCardId: defaultRateCardId,
+        emailVerification: {
+          challengeId: emailVerification.challengeId as string,
+          token: emailVerification.token as string,
+        },
         brief: {
           objective: brief.objective,
           targetSegment: typeof brief.targetSegment === 'string' ? brief.targetSegment : null,
@@ -195,12 +294,15 @@ export class PublicVisitorController {
           sectorCode: optionalText(brief.sectorCode, 50),
         },
         contact: {
-          companyName: String(contact.companyName).trim().slice(0, 200),
-          fullName: String(contact.fullName).trim().slice(0, 150),
-          email: String(contact.email).trim().toLowerCase(),
+          companyName: optionalText(contact.companyName, 200) ?? 'Particulier',
+          fullName: optionalText(contact.fullName, 150) ?? '',
+          firstName: optionalText(contact.firstName, 75),
+          lastName: optionalText(contact.lastName, 75),
+          email: normalizeEmail(contact.email),
           phone: optionalText(contact.phone, 30),
           city: optionalText(contact.city, 100),
           consentMarketing: contact.consentMarketing === true,
+          saveProfile: contact.saveProfile === true,
         },
         selections,
         message: message || null,
@@ -262,6 +364,18 @@ export class PublicVisitorController {
       next(error);
     }
   };
+}
+
+function normalizeEmail(value: unknown): string {
+  return typeof value === 'string' ? value.trim().toLowerCase() : '';
+}
+
+function getEmailOtpSecret(): string {
+  const secret = process.env.EMAIL_OTP_SECRET || process.env.JWT_SECRET || '';
+  if (secret.length < 32) {
+    throw new AppError('EMAIL_OTP_NOT_CONFIGURED', 'La clé de vérification e-mail doit contenir au moins 32 caractères.', 503);
+  }
+  return secret;
 }
 
 function optionalText(value: unknown, maxLength: number): string | null {
