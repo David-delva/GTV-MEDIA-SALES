@@ -15,6 +15,8 @@ const VisitorCampaignPage = lazy(() => import('./pages/VisitorCampaignPage').the
 const VisitorRequestTrackingPage = lazy(() => import('./pages/VisitorRequestTrackingPage').then((m) => ({ default: m.VisitorRequestTrackingPage })));
 const VisitorRequestInboxPage = lazy(() => import('./pages/VisitorRequestInboxPage').then((m) => ({ default: m.VisitorRequestInboxPage })));
 const AdminPage = lazy(() => import('./pages/AdminPage').then((m) => ({ default: m.AdminPage })));
+const InventoryPage = lazy(() => import('./pages/InventoryPage').then((m) => ({ default: m.InventoryPage })));
+const ExecutiveDashboardPage = lazy(() => import('./pages/ExecutiveDashboardPage').then((m) => ({ default: m.ExecutiveDashboardPage })));
 
 function RequireAuth({ children }: { children: React.ReactNode }) {
   const isAuthenticated = useAuthStore((s) => s.isAuthenticated);
@@ -25,6 +27,12 @@ function RequireAdmin({ children }: { children: React.ReactNode }) {
   const { isAuthenticated, user } = useAuthStore();
   if (!isAuthenticated) return <Navigate to="/login" replace />;
   return user?.role === 'ADMIN' ? <>{children}</> : <Navigate to="/projects" replace />;
+}
+
+function RequireRoles({ children, allowed }: { children: React.ReactNode; allowed: string[] }) {
+  const { isAuthenticated, user } = useAuthStore();
+  if (!isAuthenticated) return <Navigate to="/login" replace />;
+  return user && allowed.includes(user.role) ? <>{children}</> : <Navigate to="/projects" replace />;
 }
 
 function WorkspaceRoute() {
@@ -66,6 +74,8 @@ export function AppRouter() {
           <Route path="/demande/:token" element={<VisitorRequestTrackingPage />} />
           <Route path="/login" element={<LoginPage />} />
           <Route path="/admin" element={<RequireAdmin><AdminPage /></RequireAdmin>} />
+          <Route path="/inventaire-publicitaire" element={<RequireRoles allowed={['ADMIN', 'COMMERCIAL']}><InventoryPage /></RequireRoles>} />
+          <Route path="/direction" element={<RequireRoles allowed={['ADMIN', 'VIEWER']}><ExecutiveDashboardPage /></RequireRoles>} />
           <Route path="/projects" element={<RequireAuth><ProjectListPage /></RequireAuth>} />
           <Route path="/projects/:id" element={<RequireAuth><WorkspaceRoute /></RequireAuth>} />
           <Route path="/projects/:id/submit" element={<RequireAuth><SubmitRoute /></RequireAuth>} />

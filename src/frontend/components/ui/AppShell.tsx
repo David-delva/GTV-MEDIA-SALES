@@ -37,6 +37,8 @@ export function AppShell({
   const onProjects = location.pathname.startsWith('/projects');
   const onRequests = location.pathname.startsWith('/demandes-visiteurs');
   const onAdmin = location.pathname.startsWith('/admin');
+  const onInventory = location.pathname.startsWith('/inventaire-publicitaire');
+  const onDirection = location.pathname.startsWith('/direction');
   const handleLogout = () => {
     logout();
     navigate('/', { replace: true });
@@ -49,7 +51,7 @@ export function AppShell({
           <GtvLogo />
         </Link>
 
-        <nav className="order-3 flex h-9 w-full items-center gap-1 sm:order-none sm:ml-10 sm:h-full sm:w-auto" aria-label="Navigation principale">
+        <nav className="order-3 flex h-9 w-full items-center gap-1 overflow-x-auto sm:order-none sm:ml-10 sm:h-full sm:w-auto" aria-label="Navigation principale">
           <Link
             to="/projects"
             className={`relative flex h-full items-center px-3 text-sm font-semibold transition-colors ${
@@ -68,6 +70,24 @@ export function AppShell({
             >
               Demandes visiteurs
               {onRequests && <span className="absolute inset-x-3 bottom-0 h-0.5 rounded-full bg-[#0055B8]" />}
+            </Link>
+          )}
+          {(user?.role === 'COMMERCIAL' || user?.role === 'ADMIN') && (
+            <Link
+              to="/inventaire-publicitaire"
+              className={onInventory ? 'relative flex h-full items-center px-3 text-sm font-semibold text-[#0055B8]' : 'relative flex h-full items-center px-3 text-sm font-semibold text-slate-500 hover:text-slate-900'}
+            >
+              Inventaire
+              {onInventory && <span className="absolute inset-x-3 bottom-0 h-0.5 rounded-full bg-[#0055B8]" />}
+            </Link>
+          )}
+          {(user?.role === 'VIEWER' || user?.role === 'ADMIN') && (
+            <Link
+              to="/direction"
+              className={onDirection ? 'relative flex h-full items-center px-3 text-sm font-semibold text-[#0055B8]' : 'relative flex h-full items-center px-3 text-sm font-semibold text-slate-500 hover:text-slate-900'}
+            >
+              Direction
+              {onDirection && <span className="absolute inset-x-3 bottom-0 h-0.5 rounded-full bg-[#0055B8]" />}
             </Link>
           )}
           {user?.role === 'ADMIN' && (

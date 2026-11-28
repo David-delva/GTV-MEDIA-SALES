@@ -20,6 +20,10 @@ import { AdminUserController } from '../controllers/AdminUserController';
 import { AdminUserRepository } from '../repositories/AdminUserRepository';
 import { AdminClientController } from '../controllers/AdminClientController';
 import { AdminClientRepository } from '../repositories/AdminClientRepository';
+import { InventoryController } from '../controllers/InventoryController';
+import { InventoryRepository } from '../repositories/InventoryRepository';
+import { ExecutiveDashboardController } from '../controllers/ExecutiveDashboardController';
+import { ExecutiveDashboardRepository } from '../repositories/ExecutiveDashboardRepository';
 
 export function buildRouter(db: Pool): Router {
   const router = Router();
@@ -38,6 +42,8 @@ export function buildRouter(db: Pool): Router {
   const visitorCtrl = new PublicVisitorController(new PublicVisitorRepository(db));
   const adminUserCtrl = new AdminUserController(new AdminUserRepository(db));
   const adminClientCtrl = new AdminClientController(new AdminClientRepository(db));
+  const inventoryCtrl = new InventoryController(new InventoryRepository(db));
+  const executiveDashboardCtrl = new ExecutiveDashboardController(new ExecutiveDashboardRepository(db));
 
   // ── Auth (public) ────────────────────────────────────────────────────────────
   router.post('/auth/login', authCtrl.login);
@@ -56,6 +62,18 @@ export function buildRouter(db: Pool): Router {
   router.post('/admin/rate-cards/:id/lines', authenticate(db), authorize('ADMIN'), rateCardCtrl.addLine);
   router.patch('/admin/rate-cards/:id/lines/:lineId', authenticate(db), authorize('ADMIN'), rateCardCtrl.updateLine);
   router.delete('/admin/rate-cards/:id/lines/:lineId', authenticate(db), authorize('ADMIN'), rateCardCtrl.deleteLine);
+
+  // ── Inventaire publicitaire ──────────────────────────────────────────────────
+  router.get('/inventory/reference-data', authenticate(db), authorize('ADMIN', 'COMMERCIAL'), inventoryCtrl.referenceData);
+  router.get('/inventory/slots', authenticate(db), authorize('ADMIN', 'COMMERCIAL'), inventoryCtrl.listSlots);
+  router.post('/inventory/slots', authenticate(db), authorize('ADMIN'), inventoryCtrl.createSlot);
+  router.patch('/inventory/slots/:id', authenticate(db), authorize('ADMIN'), inventoryCtrl.updateSlot);
+  router.get('/inventory/reservations', authenticate(db), authorize('ADMIN', 'COMMERCIAL'), inventoryCtrl.listReservations);
+  router.post('/inventory/slots/:id/reservations', authenticate(db), authorize('ADMIN', 'COMMERCIAL'), inventoryCtrl.createReservation);
+  router.patch('/inventory/reservations/:id', authenticate(db), authorize('ADMIN', 'COMMERCIAL'), inventoryCtrl.updateReservation);
+
+  // ── Pilotage direction ───────────────────────────────────────────────────────
+  router.get('/executive-dashboard/overview', authenticate(db), authorize('ADMIN', 'VIEWER'), executiveDashboardCtrl.overview);
 
   // ── Espace visiteur (public, sans compte obligatoire) ────────────────────────
   router.get('/public/catalog', visitorCtrl.catalog);
