@@ -85,6 +85,21 @@ export class ClientPortalController{
     finally{client.release();}
   };
 
+  logout=async(req:Request,res:Response,next:NextFunction):Promise<void>=>{
+    try{
+      const header=req.headers.authorization;
+      const token=header?.startsWith('Bearer ')?header.slice(7):'';
+      if(!/^[A-Za-z0-9_-]{40,60}$/.test(token))
+        return next(new AppError('CLIENT_PORTAL_UNAUTHENTICATED','Session annonceur invalide.',401));
+      const tokenHash=createHash('sha256').update(token).digest('hex');
+      await this.db.query(
+        'UPDATE client_portal_session SET revoked_at=NOW() WHERE token_hash=$1 AND revoked_at IS NULL',
+        [tokenHash]
+      );
+      res.json({success:true,data:{loggedOut:true}});
+    }catch(error){next(error);}
+  };
+
   me=async(req:Request,res:Response,next:NextFunction):Promise<void>=>{
     try{
       const {rows}=await this.db.query(
