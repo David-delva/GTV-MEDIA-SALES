@@ -2,7 +2,7 @@ import { Request, Response, NextFunction } from 'express';
 import { createHash, createHmac, randomBytes, randomInt, randomUUID } from 'node:crypto';
 import { AppError, Errors } from '../errors/AppError';
 import { sendVerificationCode } from '../../utils/smtpMailer';
-import { PublicVisitorRepository, VisitorSubmission } from '../repositories/PublicVisitorRepository';
+import { PublicVisitorRepository, VisitorSubmission } from '../repositories/PublicVisitorRepository';\nimport { NotificationService } from '../services/NotificationService';
 
 const OBJECTIVES = new Set([
   'NOTORIETE', 'TRAFIC', 'LANCEMENT', 'PROMOTION',
@@ -17,7 +17,7 @@ const REQUEST_STATUSES = new Set([
 const UUID_PATTERN = /^[0-9a-f]{8}-[0-9a-f]{4}-[1-8][0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/i;
 
 export class PublicVisitorController {
-  constructor(private readonly repository: PublicVisitorRepository) {}
+  constructor(private readonly repository: PublicVisitorRepository, private readonly notifications: NotificationService) {}
 
   catalog = async (_req: Request, res: Response, next: NextFunction): Promise<void> => {
     try {

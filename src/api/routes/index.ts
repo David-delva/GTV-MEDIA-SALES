@@ -25,7 +25,7 @@ import { InventoryRepository } from '../repositories/InventoryRepository';
 import { ExecutiveDashboardController } from '../controllers/ExecutiveDashboardController';
 import { ExecutiveDashboardRepository } from '../repositories/ExecutiveDashboardRepository';
 import { QuoteWorkflowRepository } from '../repositories/QuoteWorkflowRepository';
-import { QuoteWorkflowController } from '../controllers/QuoteWorkflowController';
+import { QuoteWorkflowController } from '../controllers/QuoteWorkflowController';\nimport { NotificationService } from '../services/NotificationService';\nimport { AudienceManagementController } from '../controllers/AudienceManagementController';\nimport { CampaignController } from '../controllers/CampaignController';\nimport { BillingController } from '../controllers/BillingController';\nimport { ClientPortalController } from '../controllers/ClientPortalController';\nimport { NotificationController } from '../controllers/NotificationController';\nimport { authenticateClientPortal } from '../middleware/authenticateClientPortal';
 
 export function buildRouter(db: Pool): Router {
   const router = Router();
@@ -41,12 +41,18 @@ export function buildRouter(db: Pool): Router {
   const scoringCtrl  = new ScoringController(rateCardRepo, audienceRepo);
   const projectCtrl  = new ProjectController(projectRepo, rateCardRepo);
   const audienceCtrl = new AudienceController(audienceRepo);
-  const visitorCtrl = new PublicVisitorController(new PublicVisitorRepository(db));
+  const visitorCtrl = new PublicVisitorController(new PublicVisitorRepository(db), new NotificationService(db));
   const adminUserCtrl = new AdminUserController(new AdminUserRepository(db));
   const adminClientCtrl = new AdminClientController(new AdminClientRepository(db));
   const inventoryCtrl = new InventoryController(new InventoryRepository(db));
   const executiveDashboardCtrl = new ExecutiveDashboardController(new ExecutiveDashboardRepository(db));
   const quoteWorkflowCtrl = new QuoteWorkflowController(new QuoteWorkflowRepository(db));
+  const audienceManagementCtrl = new AudienceManagementController(db);
+  const campaignCtrl = new CampaignController(db);
+  const billingCtrl = new BillingController(db);
+  const clientPortalCtrl = new ClientPortalController(db);
+  const notificationCtrl = new NotificationController(db);
+  const clientPortalAuth = authenticateClientPortal(db);
 
   // ── Auth (public) ────────────────────────────────────────────────────────────
   router.post('/auth/login', authCtrl.login);

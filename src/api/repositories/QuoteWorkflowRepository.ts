@@ -1,6 +1,6 @@
 import { createHash } from 'node:crypto';
 import { Pool } from 'pg';
-import { AppError } from '../errors/AppError';
+import { AppError } from '../errors/AppError';\nimport { NotificationService } from '../services/NotificationService';
 
 export type PipelineStatus =
   | 'SOUMISE' | 'ACCUSE_RECU' | 'EN_QUALIFICATION' | 'EN_ATTENTE_CLIENT'
