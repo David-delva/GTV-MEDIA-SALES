@@ -1,6 +1,7 @@
 import React from 'react';
 import { Link, useLocation, useNavigate } from 'react-router-dom';
 import { useAuthStore } from '../../store/authStore';
+import { NotificationBell } from './NotificationBell';
 
 export function GtvLogo({ compact = false }: { compact?: boolean }) {
   return (
@@ -40,6 +41,9 @@ export function AppShell({
   const onAdmin = location.pathname.startsWith('/admin');
   const onInventory = location.pathname.startsWith('/inventaire-publicitaire');
   const onDirection = location.pathname.startsWith('/direction');
+  const onCampaigns = location.pathname.startsWith('/campagnes');
+  const onBilling = location.pathname.startsWith('/facturation');
+  const onAudience = location.pathname.startsWith('/audience-donnees');
   const handleLogout = () => {
     logout();
     navigate('/', { replace: true });
@@ -79,6 +83,21 @@ export function AppShell({
             </Link>
           )}
           {(user?.role === 'COMMERCIAL' || user?.role === 'ADMIN') && (
+            <Link to="/campagnes" className={onCampaigns ? 'relative flex h-full items-center px-3 text-sm font-semibold text-[#0055B8]' : 'relative flex h-full items-center px-3 text-sm font-semibold text-slate-500 hover:text-slate-900'}>
+              Campagnes {onCampaigns && <span className="absolute inset-x-3 bottom-0 h-0.5 rounded-full bg-[#0055B8]" />}
+            </Link>
+          )}
+          {(user?.role === 'COMMERCIAL' || user?.role === 'ADMIN') && (
+            <Link to="/facturation" className={onBilling ? 'relative flex h-full items-center px-3 text-sm font-semibold text-[#0055B8]' : 'relative flex h-full items-center px-3 text-sm font-semibold text-slate-500 hover:text-slate-900'}>
+              Facturation {onBilling && <span className="absolute inset-x-3 bottom-0 h-0.5 rounded-full bg-[#0055B8]" />}
+            </Link>
+          )}
+          {user?.role === 'ADMIN' && (
+            <Link to="/audience-donnees" className={onAudience ? 'relative flex h-full items-center px-3 text-sm font-semibold text-[#0055B8]' : 'relative flex h-full items-center px-3 text-sm font-semibold text-slate-500 hover:text-slate-900'}>
+              Audiences {onAudience && <span className="absolute inset-x-3 bottom-0 h-0.5 rounded-full bg-[#0055B8]" />}
+            </Link>
+          )}
+          {(user?.role === 'COMMERCIAL' || user?.role === 'ADMIN') && (
             <Link
               to="/inventaire-publicitaire"
               className={onInventory ? 'relative flex h-full items-center px-3 text-sm font-semibold text-[#0055B8]' : 'relative flex h-full items-center px-3 text-sm font-semibold text-slate-500 hover:text-slate-900'}
@@ -110,6 +129,7 @@ export function AppShell({
         </nav>
 
         <div className="ml-auto flex items-center gap-2 sm:gap-3">
+          <NotificationBell />
           <div className="hidden text-right sm:block">
             <div className="text-sm font-semibold text-slate-800">{user?.name ?? 'Utilisateur'}</div>
             <div className="text-[11px] font-medium uppercase tracking-wide text-slate-400">{user?.role}</div>
@@ -150,6 +170,7 @@ export function VisitorShell({ children }: { children: React.ReactNode }) {
           <Link to="/campagne" className="hidden text-sm font-semibold text-slate-600 transition hover:text-[#0055B8] sm:inline">
             Préparer ma campagne
           </Link>
+          <Link to="/espace-client" className="text-sm font-semibold text-slate-600 transition hover:text-[#0055B8]">Espace client</Link>
           <Link
             to="/login"
             className="rounded-lg border border-slate-200 px-3 py-2 text-xs font-bold text-slate-600 transition hover:border-slate-300 hover:bg-slate-50 sm:px-4 sm:text-sm"

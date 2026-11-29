@@ -31,10 +31,17 @@ export class ClientPortalController{
       const {rows}=await this.db.query(
         `SELECT 1 FROM contact c JOIN advertiser a ON a.id=c.advertiser_id
          WHERE lower(c.email)=$1 AND c.deleted_at IS NULL AND a.deleted_at IS NULL LIMIT 1`,[email]);
+      const recentAttempts = await this.db.query(
+        `SELECT COUNT(*)::int AS count FROM client_portal_otp
+         WHERE lower(email)=lower($1) AND created_at>NOW()-INTERVAL '10 minutes'`, [email]
+      );
+      const canSend = Number(recentAttempts.rows[0]?.count ?? 0) < 3;
       await this.db.query(
-        `INSERT INTO client_portal_otp(id,email,code_hash,expires_at)
-         VALUES($1,$2,$3,NOW()+INTERVAL '10 minutes')`,[challengeId,email,codeHash]);
-      if(rows[0]){
+        `INSERT INTO client_portal_otp(id,email,code_hash,expires_at,consumed_at)
+         VALUES($1,$2,$3,NOW()+INTERVAL '10 minutes',CASE WHEN $4 THEN NULL ELSE NOW() END)`,
+        [challengeId,email,codeHash,canSend]
+      );
+      if(rows[0] && canSend){
         try{await sendVerificationCode(email,code);}
         catch(error){
           await this.db.query('UPDATE client_portal_otp SET consumed_at=NOW() WHERE id=$1',[challengeId]);
@@ -87,6 +94,24 @@ export class ClientPortalController{
          ORDER BY a.company_name`,[req.clientPortalEmail]);
       if(!rows.length)return next(Errors.notFound('client_portal',String(req.clientPortalEmail)));
       res.json({success:true,data:{email:req.clientPortalEmail,contacts:rows}});
+    }catch(error){next(error);}
+  };
+
+
+  requestsList=async(req:Request,res:Response,next:NextFunction):Promise<void>=>{
+    try{
+      const {rows}=await this.db.query(
+        `SELECT qr.id,qr.reference,qr.status,qr.objective,qr.submitted_at
+         FROM quote_request qr JOIN contact c ON c.id=qr.contact_id
+         WHERE lower(c.email)=lower($1) AND c.deleted_at IS NULL AND qr.deleted_at IS NULL
+         ORDER BY qr.submitted_at DESC NULLS LAST LIMIT 200`,
+        [req.clientPortalEmail]
+      );
+      res.json({success:true,data:rows.map(row=>({
+        id:String(row.id),reference:String(row.reference),status:String(row.status),
+        objective:row.objective as string|null,
+        submittedAt:row.submitted_at?new Date(row.submitted_at).toISOString():null
+      }))});
     }catch(error){next(error);}
   };
 

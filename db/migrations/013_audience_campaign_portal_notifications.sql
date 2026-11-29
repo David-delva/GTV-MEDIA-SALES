@@ -196,7 +196,9 @@ ALTER TABLE notification
   ADD COLUMN IF NOT EXISTS body TEXT,
   ADD COLUMN IF NOT EXISTS event_code VARCHAR(60),
   ADD COLUMN IF NOT EXISTS dedupe_key VARCHAR(180),
-  ADD COLUMN IF NOT EXISTS read_at TIMESTAMPTZ;
+  ADD COLUMN IF NOT EXISTS read_at TIMESTAMPTZ,
+  ADD COLUMN IF NOT EXISTS attempts SMALLINT NOT NULL DEFAULT 0,
+  ADD COLUMN IF NOT EXISTS next_attempt_at TIMESTAMPTZ;
 ALTER TABLE notification DROP CONSTRAINT IF EXISTS notification_channel_check;
 ALTER TABLE notification ADD CONSTRAINT notification_channel_check
   CHECK (channel IN ('email','internal','sms','whatsapp'));
@@ -216,3 +218,33 @@ SELECT qr.id,q.id,qr.advertiser_id,COALESCE(NULLIF(qr.objective,''),'Campagne') 
 FROM quote q JOIN quote_request qr ON qr.id=q.quote_request_id
 WHERE q.status='ACCEPTED'
 ON CONFLICT DO NOTHING;
+
+-- Backfill placements for campaigns created from quotes accepted before this migration.
+-- The NOT EXISTS guard keeps the statement safe if an operator reruns this section.
+INSERT INTO campaign_placement(
+  campaign_id,quote_line_id,format_id,label,channel,daypart,planned_insertions,
+  estimated_grp,estimated_reach_pct,scheduled_start,scheduled_end
+)
+SELECT c.id,ql.id,ql.format_id,ql.label,
+       COALESCE(plan.item->>'channel','TV'),COALESCE(plan.item->>'daypart','DAY'),
+       ql.quantity,a.grp,a.reach_pct,
+       c.start_date,c.end_date
+FROM campaign c
+JOIN quote_line ql ON ql.quote_id=c.quote_id
+LEFT JOIN LATERAL (
+  SELECT value AS item FROM jsonb_array_elements(
+    (SELECT COALESCE(qr.plan_snapshot,'[]'::jsonb) FROM quote_request qr WHERE qr.id=c.quote_request_id)
+  ) WITH ORDINALITY AS p(value,ordinality)
+  WHERE p.ordinality=ql.sort_order+1 LIMIT 1
+) plan ON TRUE
+LEFT JOIN LATERAL (
+  SELECT aud.grp,aud.reach_pct FROM audience_dataset aud
+  WHERE aud.format_id=ql.format_id
+    AND aud.daypart=COALESCE(plan.item->>'daypart','DAY')
+    AND aud.channel=COALESCE(plan.item->>'channel','TV')
+  ORDER BY aud.period_end DESC,aud.imported_at DESC LIMIT 1
+) a ON TRUE
+WHERE NOT EXISTS (
+  SELECT 1 FROM campaign_placement existing
+  WHERE existing.campaign_id=c.id AND existing.quote_line_id=ql.id
+);

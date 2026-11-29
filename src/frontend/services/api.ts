@@ -739,6 +739,15 @@ export interface CreatedQuoteDto {
   status: string;
 }
 
+export interface QuoteMessageDto {
+  id: string;
+  quoteRequestId: string;
+  authorType: 'PROSPECT' | 'SALES' | 'SYSTEM';
+  body: string;
+  createdAt: string;
+  reference: string;
+}
+
 export const quoteWorkflowApi = {
   list: (search = '') => request<{ items: QuoteWorkflowDto[]; metrics: QuotePipelineMetrics }>(
     `/commercial/pipeline${search ? `?search=${encodeURIComponent(search)}` : ''}`
@@ -761,6 +770,12 @@ export const quoteWorkflowApi = {
   addActivity: (reference: string, note: string) =>
     request<QuoteActivityDto>(`/commercial/pipeline/${encodeURIComponent(reference)}/activities`, {
       method: 'POST', body: JSON.stringify({ note }),
+    }),
+  messages: (reference: string) =>
+    request<QuoteMessageDto[]>(`/commercial/pipeline/${encodeURIComponent(reference)}/messages`),
+  sendMessage: (reference: string, body: string) =>
+    request<QuoteMessageDto>(`/commercial/pipeline/${encodeURIComponent(reference)}/messages`, {
+      method: 'POST', body: JSON.stringify({ body }),
     }),
   followUps: () => request<QuoteFollowUpDto[]>('/commercial/follow-ups'),
   createFollowUp: (reference: string, dueAt: string, note: string) =>
@@ -803,3 +818,322 @@ export async function downloadQuotePdf(id: string, publicToken?: string): Promis
   link.remove();
   window.setTimeout(() => URL.revokeObjectURL(url), 1000);
 }
+
+
+
+// ── Intelligence audience ────────────────────────────────────────────────────
+
+export interface AudienceDatasetDto {
+  id: string;
+  format_code: string;
+  format_label: string;
+  daypart: string;
+  channel: string;
+  period_start: string;
+  period_end: string;
+  source: string;
+  target_segment: string;
+  grp: number | null;
+  reach_pct: number | null;
+  affinity_index: number | null;
+  dataset_version: number;
+  imported_at: string;
+  file_name: string | null;
+  batch_id: string | null;
+}
+
+export interface AudienceImportBatchDto {
+  id: string;
+  file_name: string;
+  source: string;
+  period_start: string;
+  period_end: string;
+  status: string;
+  rows_total: number;
+  rows_ok: number;
+  rows_error: number;
+  error_report: Array<{ row: number; message: string }>;
+  created_at: string;
+  activated_at: string | null;
+}
+
+export interface AudienceImportPreviewDto {
+  id: string;
+  status: string;
+  rows_total: number;
+  rows_ok: number;
+  rows_error: number;
+  sample: Array<{
+    formatCode: string; daypart: string; channel: string; periodStart: string; periodEnd: string;
+    source: string; targetSegment: string; grp: number | null; reachPct: number | null; affinityIndex: number | null;
+  }>;
+  issues: Array<{ row: number; message: string }>;
+}
+
+export const audienceApi = {
+  datasets: () => request<AudienceDatasetDto[]>('/admin/audience/datasets'),
+  history: () => request<AudienceImportBatchDto[]>('/admin/audience/imports'),
+  preview: (fileName: string, fileBase64: string, source?: string) =>
+    request<AudienceImportPreviewDto>('/admin/audience/imports/preview', {
+      method: 'POST', body: JSON.stringify({ fileName, fileBase64, source }),
+    }),
+  activate: (id: string) =>
+    request<{ id: string; inserted: number; status: string }>(`/admin/audience/imports/${encodeURIComponent(id)}/activate`, { method: 'POST' }),
+};
+
+// ── Campagnes et performance de diffusion ────────────────────────────────────
+
+export interface CampaignDto {
+  id: string;
+  title: string;
+  status: 'PLANNED' | 'IN_PROGRESS' | 'COMPLETED' | 'CANCELLED';
+  reference: string;
+  advertiser: string;
+  contactEmail: string;
+  commercialName: string | null;
+  assignedTo: string | null;
+  startDate: string | null;
+  endDate: string | null;
+  plannedBudgetHT: number;
+  billedBudgetHT: number;
+  plannedInsertions: number;
+  actualInsertions: number;
+  placementsCount: number;
+}
+
+export interface CampaignPlacementDto {
+  id: string;
+  label: string;
+  channel: string;
+  daypart: string;
+  planned_insertions: number;
+  actual_insertions: number;
+  estimated_grp: number | null;
+  actual_grp: number | null;
+  estimated_reach_pct: number | null;
+  actual_reach_pct: number | null;
+  target_audience: number | null;
+  reached_audience: number | null;
+  scheduled_start: string | null;
+  scheduled_end: string | null;
+  notes: string | null;
+}
+
+export interface CampaignDetailDto {
+  id: string;
+  title: string;
+  status: CampaignDto['status'];
+  reference: string;
+  company_name: string;
+  start_date: string | null;
+  end_date: string | null;
+  planned_budget_ht: number;
+  billed_budget_ht: number;
+  placements: CampaignPlacementDto[];
+}
+
+export const campaignsApi = {
+  list: () => request<CampaignDto[]>('/campaigns'),
+  detail: (id: string) => request<CampaignDetailDto>(`/campaigns/${encodeURIComponent(id)}`),
+  update: (id: string, payload: {
+    status: CampaignDto['status'];
+    billedBudgetHT: number;
+    placements: Array<{
+      id: string; actualInsertions: number; actualGrp: number | null; actualReachPct: number | null;
+      targetAudience: number | null; reachedAudience: number | null; notes: string | null;
+    }>;
+  }) => request<{ id: string; status: string }>(`/campaigns/${encodeURIComponent(id)}`, {
+    method: 'PATCH', body: JSON.stringify(payload),
+  }),
+};
+
+export async function downloadProtectedPdf(path: string, fileName: string, clientToken?: string): Promise<void> {
+  const token = clientToken ?? localStorage.getItem('gtv_token');
+  const response = await fetch(`${BASE_URL}${path}`, {
+    headers: token ? { Authorization: `Bearer ${token}` } : {},
+  });
+  if (!response.ok) {
+    let message = `Téléchargement impossible (${response.status}).`;
+    try {
+      const body = await response.json() as { error?: { message?: string } };
+      message = body.error?.message ?? message;
+    } catch { /* binary endpoint */ }
+    throw new ApiError('FILE_DOWNLOAD_FAILED', message, response.status);
+  }
+  const blob = await response.blob();
+  const objectUrl = URL.createObjectURL(blob);
+  const link = document.createElement('a');
+  link.href = objectUrl;
+  link.download = fileName;
+  document.body.appendChild(link);
+  link.click();
+  link.remove();
+  window.setTimeout(() => URL.revokeObjectURL(objectUrl), 1000);
+}
+
+// ── Facturation et paiements ──────────────────────────────────────────────────
+
+export interface InvoiceDto {
+  id: string;
+  invoice_number: string;
+  status: string;
+  amount_ht: number;
+  tva_rate: number;
+  amount_ttc: number;
+  issued_at: string | null;
+  due_date: string | null;
+  company_name: string;
+  email: string;
+  quote_number: string;
+  paid_amount: number;
+  balance: number;
+  payments: Array<{ id: string; amount: number; method: string; reference: string | null; paidAt: string }>;
+}
+
+export interface EligibleQuoteDto {
+  id: string;
+  quote_number: string;
+  total_ht: number;
+  total_ttc: number;
+  currency: string;
+  reference: string;
+  company_name: string;
+}
+
+export const billingApi = {
+  invoices: () => request<InvoiceDto[]>('/billing/invoices'),
+  eligibleQuotes: () => request<EligibleQuoteDto[]>('/billing/eligible-quotes'),
+  createInvoice: (quoteId: string, dueDate: string | null) =>
+    request<{ id: string; invoice_number: string; status: string }>('/billing/invoices', {
+      method: 'POST', body: JSON.stringify({ quoteId, dueDate }),
+    }),
+  issue: (id: string) =>
+    request<{ id: string; invoice_number: string; status: string }>(`/billing/invoices/${encodeURIComponent(id)}/issue`, { method: 'PATCH' }),
+  addPayment: (id: string, payload: { amount: number; method: string; reference: string | null; notes: string | null }) =>
+    request<{ id: string; invoiceStatus: string; balance: number }>(`/billing/invoices/${encodeURIComponent(id)}/payments`, {
+      method: 'POST', body: JSON.stringify(payload),
+    }),
+};
+
+// ── Portail client ────────────────────────────────────────────────────────────
+
+async function clientPortalRequest<T>(clientToken: string, path: string, options: RequestInit = {}): Promise<{ data: T; status: number }> {
+  const response = await fetch(`${BASE_URL}${path}`, {
+    ...options,
+    headers: {
+      'Content-Type': 'application/json',
+      Authorization: `Bearer ${clientToken}`,
+      ...options.headers,
+    },
+  });
+  const raw = await response.text();
+  let body: { data?: T; error?: { code?: string; message?: string } } = {};
+  if (raw) {
+    try { body = JSON.parse(raw) as typeof body; }
+    catch { if (response.ok) throw new ApiError('INVALID_RESPONSE', 'Réponse invalide du serveur.', response.status); }
+  }
+  if (!response.ok) {
+    throw new ApiError(body.error?.code ?? 'CLIENT_PORTAL_ERROR',
+      body.error?.message ?? `La requête a échoué (${response.status}).`, response.status);
+  }
+  return { data: body.data as T, status: response.status };
+}
+
+export interface ClientPortalRequestDto {
+  id: string;
+  reference: string;
+  status: string;
+  objective: string | null;
+  submittedAt: string | null;
+}
+
+export interface ClientPortalQuoteDto {
+  id: string;
+  quote_number: string;
+  version: number;
+  status: string;
+  total_ht: number;
+  total_ttc: number;
+  currency: string;
+  valid_until: string | null;
+  reference: string;
+  objective: string;
+  requestId: string;
+  downloadUrl: string;
+}
+
+export interface ClientPortalCampaignDto {
+  id: string;
+  title: string;
+  status: string;
+  start_date: string | null;
+  end_date: string | null;
+  planned_budget_ht: number;
+  billed_budget_ht: number;
+  planned_insertions: number;
+  actual_insertions: number;
+  reportUrl: string;
+}
+
+export interface ClientPortalInvoiceDto {
+  id: string;
+  invoice_number: string;
+  status: string;
+  amount_ht: number;
+  amount_ttc: number;
+  paid_amount: number;
+  balance: number;
+  due_date: string | null;
+  reference: string;
+  payments: Array<{ id: string; amount: number; method: string; reference: string | null; paidAt: string }>;
+}
+
+export interface ClientPortalDocumentDto {
+  id: string;
+  owner_type: string;
+  kind: string;
+  mime: string;
+  size_bytes: number;
+  version: number;
+  created_at: string;
+  reference: string;
+  downloadUrl: string;
+}
+
+export interface ClientPortalMessageDto {
+  id: string;
+  quote_request_id: string;
+  author_type: string;
+  body: string;
+  created_at: string;
+  reference: string;
+}
+
+export const clientPortalApi = {
+  startAuth: (email: string) =>
+    request<{ challengeId: string; message: string }>('/client-portal/auth/start', {
+      method: 'POST', body: JSON.stringify({ email }),
+    }),
+  verifyAuth: (challengeId: string, code: string) =>
+    request<{ token: string; email: string; expiresInDays: number }>('/client-portal/auth/verify', {
+      method: 'POST', body: JSON.stringify({ challengeId, code }),
+    }),
+  logout: (token: string) => clientPortalRequest<{ loggedOut: boolean }>(token, '/client-portal/auth/logout', { method: 'POST' }),
+  me: (token: string) => clientPortalRequest<{ email: string; contacts: Array<Record<string, string | null>> }>(token, '/client-portal/me'),
+  requests: (token: string) => clientPortalRequest<ClientPortalRequestDto[]>(token, '/client-portal/requests'),
+  quotes: (token: string) => clientPortalRequest<ClientPortalQuoteDto[]>(token, '/client-portal/quotes'),
+  campaigns: (token: string) => clientPortalRequest<ClientPortalCampaignDto[]>(token, '/client-portal/campaigns'),
+  invoices: (token: string) => clientPortalRequest<ClientPortalInvoiceDto[]>(token, '/client-portal/invoices'),
+  documents: (token: string) => clientPortalRequest<ClientPortalDocumentDto[]>(token, '/client-portal/documents'),
+  messages: (token: string) => clientPortalRequest<ClientPortalMessageDto[]>(token, '/client-portal/messages'),
+  sendMessage: (token: string, quoteRequestId: string, body: string) =>
+    clientPortalRequest<ClientPortalMessageDto>(token, '/client-portal/messages', {
+      method: 'POST', body: JSON.stringify({ quoteRequestId, body }),
+    }),
+};
+
+export const notificationsApi = {
+  list: () => request<Array<{ id: string; title: string; body: string; event_code: string; created_at: string; read_at: string | null }>>('/notifications'),
+  unreadCount: () => request<{ count: number }>('/notifications/unread-count'),
+  markRead: (id: string) => request<{ id: string; read: boolean }>(`/notifications/${encodeURIComponent(id)}/read`, { method: 'PATCH' }),
+};

@@ -96,6 +96,8 @@ export function buildRouter(db: Pool): Router {
   router.patch('/commercial/pipeline/:reference/status', authenticate(db), authorize('ADMIN', 'COMMERCIAL'), quoteWorkflowCtrl.updateStatus);
   router.patch('/commercial/pipeline/:reference/assignment', authenticate(db), authorize('ADMIN', 'COMMERCIAL'), quoteWorkflowCtrl.assign);
   router.get('/commercial/pipeline/:reference/activities', authenticate(db), authorize('ADMIN', 'COMMERCIAL'), quoteWorkflowCtrl.listActivities);
+  router.get('/commercial/pipeline/:reference/messages', authenticate(db), authorize('ADMIN', 'COMMERCIAL'), quoteWorkflowCtrl.listMessages);
+  router.post('/commercial/pipeline/:reference/messages', authenticate(db), authorize('ADMIN', 'COMMERCIAL'), quoteWorkflowCtrl.addMessage);
   router.post('/commercial/pipeline/:reference/activities', authenticate(db), authorize('ADMIN', 'COMMERCIAL'), quoteWorkflowCtrl.addActivity);
   router.get('/commercial/follow-ups', authenticate(db), authorize('ADMIN', 'COMMERCIAL'), quoteWorkflowCtrl.listFollowUps);
   router.post('/commercial/pipeline/:reference/follow-ups', authenticate(db), authorize('ADMIN', 'COMMERCIAL'), quoteWorkflowCtrl.createFollowUp);
@@ -217,7 +219,9 @@ export function buildRouter(db: Pool): Router {
   // ── Portail annonceur : accès OTP et espace personnel ────────────────────────
   router.post('/client-portal/auth/start', clientPortalCtrl.startAuth);
   router.post('/client-portal/auth/verify', clientPortalCtrl.verifyAuth);
+  router.post('/client-portal/auth/logout', clientPortalAuth, clientPortalCtrl.logout);
   router.get('/client-portal/me', clientPortalAuth, clientPortalCtrl.me);
+  router.get('/client-portal/requests', clientPortalAuth, clientPortalCtrl.requestsList);
   router.get('/client-portal/quotes', clientPortalAuth, clientPortalCtrl.quotesList);
   router.get('/client-portal/quotes/:id/pdf', clientPortalAuth, clientPortalCtrl.quotePdf);
   router.get('/client-portal/campaigns', clientPortalAuth, clientPortalCtrl.campaignsList);

@@ -1,6 +1,7 @@
 import { createHash } from 'node:crypto';
 import { Pool } from 'pg';
-import { AppError } from '../errors/AppError';\nimport { NotificationService } from '../services/NotificationService';
+import { AppError } from '../errors/AppError';
+import { NotificationService } from '../services/NotificationService';
 
 export type PipelineStatus =
   | 'SOUMISE' | 'ACCUSE_RECU' | 'EN_QUALIFICATION' | 'EN_ATTENTE_CLIENT'
@@ -20,7 +21,11 @@ export const PIPELINE_TRANSITIONS: Record<PipelineStatus, PipelineStatus[]> = {
 };
 
 export class QuoteWorkflowRepository {
-  constructor(private readonly db: Pool) {}
+  private readonly notifications: NotificationService;
+
+  constructor(private readonly db: Pool) {
+    this.notifications = new NotificationService(db);
+  }
 
   async listPipeline(filters: { ownerId?: string; status?: PipelineStatus; search?: string }) {
     await this.createAutomaticReminders();
@@ -137,6 +142,19 @@ export class QuoteWorkflowRepository {
         [rows[0].id, actorId, 'Responsable commercial modifié.', JSON.stringify({ assignedTo })]
       );
       await client.query('COMMIT');
+      const assignment = await this.db.query(
+        `SELECT u.email,a.company_name FROM quote_request qr
+         JOIN advertiser a ON a.id=qr.advertiser_id
+         JOIN "user" u ON u.id=$2 WHERE qr.id=$1`,
+        [rows[0].id, assignedTo]
+      );
+      if (assignment.rows[0]) {
+        await this.notifications.notifyUser(
+          assignedTo, 'LEAD_ASSIGNED', 'Une demande vous a été attribuée',
+          `La demande ${reference} de ${assignment.rows[0].company_name} vous est attribuée.`,
+          String(assignment.rows[0].email), `lead-assigned:${reference}:${assignedTo}`
+        );
+      }
       return { reference, assignedTo };
     } catch (e) { await client.query('ROLLBACK'); throw e; }
     finally { client.release(); }
@@ -376,6 +394,27 @@ export class QuoteWorkflowRepository {
         [rows[0].quote_request_id, actorId, `Devis ${rows[0].quote_number} approuvé par la direction.`]
       );
       await client.query('COMMIT');
+      const details = await this.db.query(
+        `SELECT qr.reference,qr.assigned_to,c.email AS client_email,u.email AS owner_email
+         FROM quote_request qr JOIN contact c ON c.id=qr.contact_id
+         LEFT JOIN "user" u ON u.id=qr.assigned_to WHERE qr.id=$1`,
+        [rows[0].quote_request_id]
+      );
+      const detail = details.rows[0];
+      if (detail?.assigned_to) {
+        await this.notifications.notifyUser(
+          String(detail.assigned_to), 'QUOTE_APPROVED', 'Devis approuvé par la direction',
+          `Le devis ${rows[0].quote_number} de la demande ${detail.reference} est approuvé.`,
+          detail.owner_email, `quote-approved:${id}`
+        );
+      }
+      if (detail?.client_email) {
+        await this.notifications.enqueueEmail(
+          String(detail.client_email), 'QUOTE_APPROVED', 'Votre proposition commerciale est prête',
+          `Le devis ${rows[0].quote_number} a été approuvé par Gabon Télévision. Vous pouvez consulter votre espace annonceur pour le retrouver.`,
+          `quote-approved-client:${id}`
+        );
+      }
       return { id, status: 'APPROVED' };
     } catch (e) { await client.query('ROLLBACK'); throw e; }
     finally { client.release(); }
@@ -399,6 +438,27 @@ export class QuoteWorkflowRepository {
         [rows[0].quote_request_id, actorId, `Devis ${rows[0].quote_number} marqué comme transmis au client.`]
       );
       await client.query('COMMIT');
+      const details = await this.db.query(
+        `SELECT qr.reference,qr.assigned_to,c.email AS client_email,u.email AS owner_email
+         FROM quote_request qr JOIN contact c ON c.id=qr.contact_id
+         LEFT JOIN "user" u ON u.id=qr.assigned_to WHERE qr.id=$1`,
+        [rows[0].quote_request_id]
+      );
+      const detail = details.rows[0];
+      if (detail?.client_email) {
+        await this.notifications.enqueueEmail(
+          String(detail.client_email), 'QUOTE_SENT', 'Votre devis GTV Media Sales est disponible',
+          `Le devis ${rows[0].quote_number} relatif à votre demande ${detail.reference} vous a été transmis. Connectez-vous à votre espace annonceur pour le consulter.`,
+          `quote-sent-client:${id}`
+        );
+      }
+      if (detail?.assigned_to) {
+        await this.notifications.notifyUser(
+          String(detail.assigned_to), 'QUOTE_SENT', 'Devis transmis au client',
+          `Le devis ${rows[0].quote_number} a été marqué comme transmis.`,
+          detail.owner_email, `quote-sent-commercial:${id}`
+        );
+      }
       return { id, status: 'SENT' };
     } catch (e) { await client.query('ROLLBACK'); throw e; }
     finally { client.release(); }
@@ -430,6 +490,22 @@ export class QuoteWorkflowRepository {
         [rows[0].quote_request_id, status, reason ?? `Le client a ${decision === 'ACCEPTED' ? 'accepté' : 'refusé'} le devis.`, JSON.stringify({ quoteId, decision })]
       );
       await client.query('COMMIT');
+      const details = await this.db.query(
+        `SELECT qr.assigned_to,u.email AS owner_email
+         FROM quote_request qr LEFT JOIN "user" u ON u.id=qr.assigned_to
+         WHERE qr.id=$1`,
+        [rows[0].quote_request_id]
+      );
+      const title = decision === 'ACCEPTED' ? 'Devis accepté par le client' : 'Devis refusé par le client';
+      const body = `Le client a ${decision === 'ACCEPTED' ? 'accepté' : 'refusé'} le devis ${rows[0].quote_number} (demande ${rows[0].reference}).`;
+      if (details.rows[0]?.assigned_to) {
+        await this.notifications.notifyUser(
+          String(details.rows[0].assigned_to), 'CLIENT_QUOTE_DECISION', title, body,
+          details.rows[0].owner_email, `quote-decision:${quoteId}`
+        );
+      } else {
+        await this.notifications.notifyActiveCommercialTeam('CLIENT_QUOTE_DECISION', title, body, `quote-decision:${quoteId}`);
+      }
       return { reference: String(rows[0].reference), quoteId, status: decision };
     } catch (e) { await client.query('ROLLBACK'); throw e; }
     finally { client.release(); }
@@ -509,4 +585,65 @@ export class QuoteWorkflowRepository {
        FROM created WHERE qr.id = created.quote_request_id`
     );
   }
+
+  async listMessages(reference: string) {
+    const { rows } = await this.db.query(
+      `SELECT m.id,m.quote_request_id,m.author_type,m.body,m.created_at,qr.reference
+       FROM message m
+       JOIN quote_request qr ON qr.id=m.quote_request_id
+       WHERE qr.reference=$1 AND qr.deleted_at IS NULL AND m.is_internal=FALSE
+       ORDER BY m.created_at ASC LIMIT 500`,
+      [reference]
+    );
+    return rows.map((row) => ({
+      id: String(row.id),
+      quoteRequestId: String(row.quote_request_id),
+      authorType: String(row.author_type),
+      body: String(row.body),
+      createdAt: new Date(row.created_at).toISOString(),
+      reference: String(row.reference),
+    }));
+  }
+
+  async addCommercialMessage(reference: string, actorId: string, body: string) {
+    const { rows } = await this.db.query(
+      `INSERT INTO message(quote_request_id,author_type,body,is_internal)
+       SELECT qr.id,'SALES',$2,FALSE
+       FROM quote_request qr
+       WHERE qr.reference=$1 AND qr.deleted_at IS NULL
+       RETURNING id,quote_request_id,author_type,body,created_at`,
+      [reference, body]
+    );
+    if (!rows[0]) throw new AppError('QUOTE_REQUEST_NOT_FOUND', 'Demande introuvable.', 404);
+    const details = await this.db.query(
+      `SELECT c.email,a.company_name FROM quote_request qr
+       JOIN contact c ON c.id=qr.contact_id
+       JOIN advertiser a ON a.id=qr.advertiser_id
+       WHERE qr.reference=$1 AND qr.deleted_at IS NULL`,
+      [reference]
+    );
+    await this.db.query('UPDATE quote_request SET last_activity_at=NOW() WHERE id=$1', [rows[0].quote_request_id]);
+    await this.db.query(
+      `INSERT INTO quote_request_activity(quote_request_id,actor_id,activity_type,note,metadata)
+       VALUES($1,$2,'NOTE','Réponse commerciale envoyée à l’annonceur',$3::jsonb)`,
+      [rows[0].quote_request_id,actorId,JSON.stringify({messageId:String(rows[0].id)})]
+    );
+    if (details.rows[0]) {
+      await this.notifications.enqueueEmail(
+        String(details.rows[0].email), 'COMMERCIAL_MESSAGE',
+        'Votre interlocuteur GTV Media Sales vous a répondu',
+        `Gabon Télévision vous a envoyé une réponse au sujet de la demande ${reference}. Connectez-vous à votre espace annonceur pour la consulter.`,
+        `commercial-message:${rows[0].id}`
+      );
+    }
+    return {
+      id: String(rows[0].id),
+      quoteRequestId: String(rows[0].quote_request_id),
+      authorType: String(rows[0].author_type),
+      body: String(rows[0].body),
+      createdAt: new Date(rows[0].created_at).toISOString(),
+      reference,
+    };
+  }
+
 }

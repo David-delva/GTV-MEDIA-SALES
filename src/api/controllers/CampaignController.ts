@@ -79,7 +79,7 @@ export class CampaignController {
          FROM campaign c JOIN quote_request qr ON qr.id=c.quote_request_id
          JOIN advertiser a ON a.id=c.advertiser_id WHERE c.id=$1`,[req.params.id]);
       if(!rows[0])return next(Errors.notFound('campaign',req.params.id));
-      if(req.user!.role==='COMMERCIAL'&&rows[0].assigned_to&&String(rows[0].assigned_to)!==req.user!.id)
+      if(req.user!.role==='COMMERCIAL'&&String(rows[0].assigned_to ?? '')!==req.user!.id)
         return next(Errors.forbidden('accès à une campagne attribuée à un autre commercial'));
       const {rows:placements}=await this.db.query(
         `SELECT id,label,channel,daypart,planned_insertions,actual_insertions,estimated_grp,actual_grp,
@@ -109,7 +109,7 @@ export class CampaignController {
          FROM campaign c JOIN quote_request qr ON qr.id=c.quote_request_id
          JOIN contact ct ON ct.id=qr.contact_id WHERE c.id=$1 FOR UPDATE OF c`,[id]);
       if(!found.rows[0]){await client.query('ROLLBACK');return next(Errors.notFound('campaign',id));}
-      if(req.user!.role==='COMMERCIAL'&&found.rows[0].assigned_to&&String(found.rows[0].assigned_to)!==req.user!.id){
+      if(req.user!.role==='COMMERCIAL'&&String(found.rows[0].assigned_to ?? '')!==req.user!.id){
         await client.query('ROLLBACK');return next(Errors.forbidden('accès à une campagne attribuée à un autre commercial'));
       }
       const finalStatus=status??found.rows[0].status;
@@ -151,6 +151,13 @@ export class CampaignController {
   reportPdf=async(req:Request,res:Response,next:NextFunction):Promise<void>=>{
     try{
       if(!UUID.test(req.params.id))return next(Errors.validation({field:'id'}));
+      const access=await this.db.query(
+        `SELECT qr.assigned_to FROM campaign c JOIN quote_request qr ON qr.id=c.quote_request_id WHERE c.id=$1`,
+        [req.params.id]
+      );
+      if(!access.rows[0])return next(Errors.notFound('campaign',req.params.id));
+      if(req.user?.role==='COMMERCIAL'&&String(access.rows[0].assigned_to ?? '')!==req.user.id)
+        return next(Errors.forbidden('Cette campagne ne vous est pas attribuée.'));
       const data=await this.loadReport(req.params.id);
       if(!data)return next(Errors.notFound('campaign',req.params.id));
       const pdf=buildCampaignReportPdf(data);

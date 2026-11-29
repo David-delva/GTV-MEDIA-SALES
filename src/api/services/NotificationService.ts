@@ -38,17 +38,18 @@ export class NotificationService {
 
   async dispatchPending(limit=10): Promise<void> {
     const client=await this.db.connect();
-    let claimed: Array<{id:string;recipient:string;title:string|null;body:string|null;payload:Record<string,unknown>}>= [];
+    let claimed: Array<{id:string;recipient:string;title:string|null;body:string|null;payload:Record<string,unknown>;attempts:number}>= [];
     try {
       await client.query('BEGIN');
       const result=await client.query(
-        `SELECT id,recipient,title,body,payload FROM notification
+        `SELECT id,recipient,title,body,payload,attempts FROM notification
          WHERE channel='email' AND status='PENDING'
-         ORDER BY created_at FOR UPDATE SKIP LOCKED LIMIT $1`,[limit]
+           AND (next_attempt_at IS NULL OR next_attempt_at<=NOW())
+         ORDER BY created_at LIMIT $1 FOR UPDATE SKIP LOCKED`,[limit]
       );
       claimed=result.rows;
       if(claimed.length) await client.query(
-        `UPDATE notification SET status='SENDING' WHERE id=ANY($1::uuid[])`,
+        `UPDATE notification SET status='SENDING',attempts=attempts+1 WHERE id=ANY($1::uuid[])`,
         [claimed.map(row=>row.id)]
       );
       await client.query('COMMIT');
@@ -62,8 +63,14 @@ export class NotificationService {
           item.body ?? String(payload.body ?? 'Une nouvelle activité est disponible dans GTV Media Sales.'));
         await this.db.query(`UPDATE notification SET status='SENT',sent_at=NOW(),error=NULL WHERE id=$1`,[item.id]);
       } catch(error) {
-        await this.db.query(`UPDATE notification SET status='FAILED',error=$2 WHERE id=$1`,
-          [item.id,(error instanceof Error?error.message:'Échec SMTP').slice(0,1000)]);
+        const attempts=Number(item.attempts ?? 0)+1;
+        const retryable=attempts<3;
+        await this.db.query(
+          `UPDATE notification SET status=$2,error=$3,
+             next_attempt_at=CASE WHEN $2='PENDING' THEN NOW()+INTERVAL '5 minutes' ELSE NULL END
+           WHERE id=$1`,
+          [item.id,retryable?'PENDING':'FAILED',(error instanceof Error?error.message:'Échec SMTP').slice(0,1000)]
+        );
       }
     }
   }

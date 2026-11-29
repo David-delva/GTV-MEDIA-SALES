@@ -1,6 +1,5 @@
 import { Request, Response, NextFunction } from 'express';
 import { Pool } from 'pg';
-import { createHash } from 'node:crypto';
 import { parseAudienceImport, AudienceImportRow } from '../../utils/audienceImportParser';
 import { Errors } from '../errors/AppError';
 
@@ -84,7 +83,7 @@ export class AudienceManagementController {
       );
       const batch=rows[0];
       if(!batch) { await client.query('ROLLBACK'); return next(Errors.notFound('audience_import',req.params.id)); }
-      if(batch.status!=='PREVIEW') { await client.query('ROLLBACK'); return next(Errors.conflict?.('Audience import already processed') ?? Errors.validation({field:'status'})); }
+      if(batch.status!=='PREVIEW') { await client.query('ROLLBACK'); return next(Errors.validation({field:'status',message:'Cet import a déjà été traité.'})); }
       if(Number(batch.rows_error)>0 || !Array.isArray(batch.staged_rows) || !batch.staged_rows.length) {
         await client.query('ROLLBACK');
         return next(Errors.validation({field:'import',message:'Corrigez les lignes signalées avant activation.'}));
