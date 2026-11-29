@@ -177,7 +177,7 @@ export const scoringApi = {
 
 // ── Audience ──────────────────────────────────────────────────────────────────
 
-export const audienceImportApi = {
+export const audienceApi = {
   segments: (formatId: string, daypart: string, channel: string) =>
     request<string[]>(
       `/audience/segments?formatId=${formatId}&daypart=${daypart}&channel=${channel}`
@@ -870,7 +870,7 @@ export interface AudienceImportPreviewDto {
   issues: Array<{ row: number; message: string }>;
 }
 
-export const audienceApi = {
+export const audienceImportApi = {
   datasets: () => request<AudienceDatasetDto[]>('/admin/audience/datasets'),
   history: () => request<AudienceImportBatchDto[]>('/admin/audience/imports'),
   preview: (fileName: string, fileBase64: string, source?: string) =>
