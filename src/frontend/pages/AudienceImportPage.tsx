@@ -1,6 +1,6 @@
 import React, { useCallback, useEffect, useState } from 'react';
 import { AppShell } from '../components/ui/AppShell';
-import { audienceApi, type AudienceDatasetDto, type AudienceImportBatchDto, type AudienceImportPreviewDto } from '../services/api';
+import { audienceImportApi, type AudienceDatasetDto, type AudienceImportBatchDto, type AudienceImportPreviewDto } from '../services/api';
 
 function toBase64(bytes: Uint8Array): string {
   let binary = '';
@@ -25,7 +25,7 @@ export function AudienceImportPage() {
   const load = useCallback(async () => {
     setLoading(true);
     try {
-      const [datasetResult, historyResult] = await Promise.all([audienceApi.datasets(), audienceApi.history()]);
+      const [datasetResult, historyResult] = await Promise.all([audienceImportApi.datasets(), audienceImportApi.history()]);
       setDatasets(datasetResult.data);
       setHistory(historyResult.data);
       setError(null);
@@ -44,7 +44,7 @@ export function AudienceImportPage() {
       const extension = file.name.toLowerCase().split('.').pop();
       if (!['csv', 'xlsx'].includes(extension ?? '')) throw new Error('Formats autorisés : CSV et Excel .xlsx.');
       const base64 = toBase64(new Uint8Array(await file.arrayBuffer()));
-      const response = await audienceApi.preview(file.name, base64, source.trim() || undefined);
+      const response = await audienceImportApi.preview(file.name, base64, source.trim() || undefined);
       setPreview(response.data);
       setNotice('Prévisualisation enregistrée. Les données ne seront utilisées par le scoring qu’après activation.');
       await load();
@@ -57,7 +57,7 @@ export function AudienceImportPage() {
     if (!preview || preview.rows_error > 0 || preview.rows_ok < 1) return;
     setSaving(true); setError(null); setNotice(null);
     try {
-      const result = await audienceApi.activate(preview.id);
+      const result = await audienceImportApi.activate(preview.id);
       setNotice(`${result.data.inserted} ligne(s) d’audience activée(s). L’ancienne série reste conservée dans l’historique.`);
       setPreview(null); setFile(null); setSource('');
       await load();

@@ -177,7 +177,7 @@ export const scoringApi = {
 
 // ── Audience ──────────────────────────────────────────────────────────────────
 
-export const audienceApi = {
+export const audienceImportApi = {
   segments: (formatId: string, daypart: string, channel: string) =>
     request<string[]>(
       `/audience/segments?formatId=${formatId}&daypart=${daypart}&channel=${channel}`
