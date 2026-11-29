@@ -137,6 +137,7 @@ export function scoreCampaignOption(
         dispo:      { score: null, weight: 0, rawValue: null },
       },
       dataFreshness: null,
+      audienceProvenance: null,
       reasons: ['Tarif indisponible pour cette combinaison tarifaire'],
     };
   }
@@ -197,6 +198,7 @@ export function scoreCampaignOption(
     missingCriteria,
     detail,
     dataFreshness: audience?.periodEnd ?? null,
+    audienceProvenance: audience ? { datasetId: audience.id, importBatchId: audience.importBatchId ?? null, version: audience.datasetVersion ?? 1, source: audience.source, periodStart: audience.periodStart, periodEnd: audience.periodEnd } : null,
     reasons: keys
       .filter((k) => scores[k] !== null)
       .sort((a, b) =>
