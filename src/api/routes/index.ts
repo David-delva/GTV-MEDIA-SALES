@@ -26,6 +26,13 @@ import { ExecutiveDashboardController } from '../controllers/ExecutiveDashboardC
 import { ExecutiveDashboardRepository } from '../repositories/ExecutiveDashboardRepository';
 import { QuoteWorkflowRepository } from '../repositories/QuoteWorkflowRepository';
 import { QuoteWorkflowController } from '../controllers/QuoteWorkflowController';
+import { NotificationService } from '../services/NotificationService';
+import { AudienceManagementController } from '../controllers/AudienceManagementController';
+import { CampaignController } from '../controllers/CampaignController';
+import { BillingController } from '../controllers/BillingController';
+import { ClientPortalController } from '../controllers/ClientPortalController';
+import { NotificationController } from '../controllers/NotificationController';
+import { authenticateClientPortal } from '../middleware/authenticateClientPortal';
 
 export function buildRouter(db: Pool): Router {
   const router = Router();
@@ -41,12 +48,18 @@ export function buildRouter(db: Pool): Router {
   const scoringCtrl  = new ScoringController(rateCardRepo, audienceRepo);
   const projectCtrl  = new ProjectController(projectRepo, rateCardRepo);
   const audienceCtrl = new AudienceController(audienceRepo);
-  const visitorCtrl = new PublicVisitorController(new PublicVisitorRepository(db));
+  const visitorCtrl = new PublicVisitorController(new PublicVisitorRepository(db), new NotificationService(db));
   const adminUserCtrl = new AdminUserController(new AdminUserRepository(db));
   const adminClientCtrl = new AdminClientController(new AdminClientRepository(db));
   const inventoryCtrl = new InventoryController(new InventoryRepository(db));
   const executiveDashboardCtrl = new ExecutiveDashboardController(new ExecutiveDashboardRepository(db));
   const quoteWorkflowCtrl = new QuoteWorkflowController(new QuoteWorkflowRepository(db));
+  const audienceManagementCtrl = new AudienceManagementController(db);
+  const campaignCtrl = new CampaignController(db);
+  const billingCtrl = new BillingController(db);
+  const clientPortalCtrl = new ClientPortalController(db);
+  const notificationCtrl = new NotificationController(db);
+  const clientPortalAuth = authenticateClientPortal(db);
 
   // ── Auth (public) ────────────────────────────────────────────────────────────
   router.post('/auth/login', authCtrl.login);
@@ -83,6 +96,8 @@ export function buildRouter(db: Pool): Router {
   router.patch('/commercial/pipeline/:reference/status', authenticate(db), authorize('ADMIN', 'COMMERCIAL'), quoteWorkflowCtrl.updateStatus);
   router.patch('/commercial/pipeline/:reference/assignment', authenticate(db), authorize('ADMIN', 'COMMERCIAL'), quoteWorkflowCtrl.assign);
   router.get('/commercial/pipeline/:reference/activities', authenticate(db), authorize('ADMIN', 'COMMERCIAL'), quoteWorkflowCtrl.listActivities);
+  router.get('/commercial/pipeline/:reference/messages', authenticate(db), authorize('ADMIN', 'COMMERCIAL'), quoteWorkflowCtrl.listMessages);
+  router.post('/commercial/pipeline/:reference/messages', authenticate(db), authorize('ADMIN', 'COMMERCIAL'), quoteWorkflowCtrl.addMessage);
   router.post('/commercial/pipeline/:reference/activities', authenticate(db), authorize('ADMIN', 'COMMERCIAL'), quoteWorkflowCtrl.addActivity);
   router.get('/commercial/follow-ups', authenticate(db), authorize('ADMIN', 'COMMERCIAL'), quoteWorkflowCtrl.listFollowUps);
   router.post('/commercial/pipeline/:reference/follow-ups', authenticate(db), authorize('ADMIN', 'COMMERCIAL'), quoteWorkflowCtrl.createFollowUp);
@@ -180,6 +195,46 @@ export function buildRouter(db: Pool): Router {
   router.patch('/projects/:id',       authenticate(db), authorize('COMMERCIAL', 'ADMIN'), projectCtrl.update);
   router.post('/projects/:id/submit', authenticate(db), authorize('COMMERCIAL', 'ADMIN'), projectCtrl.submit);
   router.patch('/projects/:id/status', authenticate(db), authorize('ADMIN'), projectCtrl.updateStatus);
+
+
+  // ── Données d'audience : imports, validation, versions et historique ─────────
+  router.get('/admin/audience/datasets', authenticate(db), authorize('ADMIN'), audienceManagementCtrl.datasets);
+  router.get('/admin/audience/imports', authenticate(db), authorize('ADMIN'), audienceManagementCtrl.history);
+  router.post('/admin/audience/imports/preview', authenticate(db), authorize('ADMIN'), audienceManagementCtrl.preview);
+  router.post('/admin/audience/imports/:id/activate', authenticate(db), authorize('ADMIN'), audienceManagementCtrl.activate);
+
+  // ── Exécution et rapports des campagnes ──────────────────────────────────────
+  router.get('/campaigns', authenticate(db), authorize('ADMIN', 'COMMERCIAL'), campaignCtrl.list);
+  router.get('/campaigns/:id', authenticate(db), authorize('ADMIN', 'COMMERCIAL'), campaignCtrl.detail);
+  router.patch('/campaigns/:id', authenticate(db), authorize('ADMIN', 'COMMERCIAL'), campaignCtrl.update);
+  router.get('/campaigns/:id/report.pdf', authenticate(db), authorize('ADMIN', 'COMMERCIAL'), campaignCtrl.reportPdf);
+
+  // ── Facturation nécessaire au portail annonceur ──────────────────────────────
+  router.get('/billing/invoices', authenticate(db), authorize('ADMIN', 'COMMERCIAL'), billingCtrl.list);
+  router.get('/billing/eligible-quotes', authenticate(db), authorize('ADMIN', 'COMMERCIAL'), billingCtrl.eligibleQuotes);
+  router.post('/billing/invoices', authenticate(db), authorize('ADMIN', 'COMMERCIAL'), billingCtrl.create);
+  router.patch('/billing/invoices/:id/issue', authenticate(db), authorize('ADMIN', 'COMMERCIAL'), billingCtrl.issue);
+  router.post('/billing/invoices/:id/payments', authenticate(db), authorize('ADMIN', 'COMMERCIAL'), billingCtrl.addPayment);
+
+  // ── Portail annonceur : accès OTP et espace personnel ────────────────────────
+  router.post('/client-portal/auth/start', clientPortalCtrl.startAuth);
+  router.post('/client-portal/auth/verify', clientPortalCtrl.verifyAuth);
+  router.post('/client-portal/auth/logout', clientPortalAuth, clientPortalCtrl.logout);
+  router.get('/client-portal/me', clientPortalAuth, clientPortalCtrl.me);
+  router.get('/client-portal/requests', clientPortalAuth, clientPortalCtrl.requestsList);
+  router.get('/client-portal/quotes', clientPortalAuth, clientPortalCtrl.quotesList);
+  router.get('/client-portal/quotes/:id/pdf', clientPortalAuth, clientPortalCtrl.quotePdf);
+  router.get('/client-portal/campaigns', clientPortalAuth, clientPortalCtrl.campaignsList);
+  router.get('/client-portal/campaigns/:id/report.pdf', clientPortalAuth, clientPortalCtrl.campaignPdf);
+  router.get('/client-portal/invoices', clientPortalAuth, clientPortalCtrl.invoicesList);
+  router.get('/client-portal/documents', clientPortalAuth, clientPortalCtrl.documentsList);
+  router.get('/client-portal/messages', clientPortalAuth, clientPortalCtrl.messagesList);
+  router.post('/client-portal/messages', clientPortalAuth, clientPortalCtrl.sendMessage);
+
+  // ── Centre de notifications des collaborateurs ──────────────────────────────
+  router.get('/notifications', authenticate(db), notificationCtrl.list);
+  router.get('/notifications/unread-count', authenticate(db), notificationCtrl.unreadCount);
+  router.patch('/notifications/:id/read', authenticate(db), notificationCtrl.markRead);
 
   return router;
 }

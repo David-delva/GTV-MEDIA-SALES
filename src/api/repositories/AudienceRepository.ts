@@ -21,10 +21,11 @@ export class AudienceRepository {
   ): Promise<AudienceDataset | null> {
     const { rows } = await this.db.query(
       `SELECT id, format_id, daypart, channel, period_start, period_end,
-              source, target_segment, grp, reach_pct, affinity_index, imported_at
+              source, target_segment, grp, reach_pct, affinity_index, imported_at,
+              import_batch_id, dataset_version
        FROM audience_dataset
        WHERE format_id = $1 AND daypart = $2 AND channel = $3 AND target_segment = $4
-       ORDER BY period_end DESC
+       ORDER BY period_end DESC, imported_at DESC
        LIMIT 1`,
       [formatId, daypart, channel, targetSegment]
     );
@@ -81,5 +82,7 @@ function mapAudience(row: Record<string, unknown>): AudienceDataset {
     grp:            row.grp !== null ? Number(row.grp) : null,
     reachPct:       row.reach_pct !== null ? Number(row.reach_pct) : null,
     affinityIndex:  row.affinity_index !== null ? Number(row.affinity_index) : null,
+    datasetVersion: Number(row.dataset_version ?? 1),
+    importBatchId: row.import_batch_id ? String(row.import_batch_id) : null,
   };
 }

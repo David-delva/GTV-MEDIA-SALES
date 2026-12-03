@@ -18,6 +18,10 @@ const AdminPage = lazy(() => import('./pages/AdminPage').then((m) => ({ default:
 const InventoryPage = lazy(() => import('./pages/InventoryPage').then((m) => ({ default: m.InventoryPage })));
 const ExecutiveDashboardPage = lazy(() => import('./pages/ExecutiveDashboardPage').then((m) => ({ default: m.ExecutiveDashboardPage })));
 const CommercialPipelinePage = lazy(() => import('./pages/CommercialPipelinePage').then((m) => ({ default: m.CommercialPipelinePage })));
+const AudienceImportPage = lazy(() => import('./pages/AudienceImportPage').then((m) => ({ default: m.AudienceImportPage })));
+const CampaignsPage = lazy(() => import('./pages/CampaignsPage').then((m) => ({ default: m.CampaignsPage })));
+const BillingPage = lazy(() => import('./pages/BillingPage').then((m) => ({ default: m.BillingPage })));
+const ClientPortalPage = lazy(() => import('./pages/ClientPortalPage').then((m) => ({ default: m.ClientPortalPage })));
 
 function RequireAuth({ children }: { children: React.ReactNode }) {
   const isAuthenticated = useAuthStore((s) => s.isAuthenticated);
@@ -72,12 +76,16 @@ export function AppRouter() {
         <Routes>
           <Route path="/" element={<VisitorLandingPage />} />
           <Route path="/campagne" element={<VisitorCampaignPage />} />
+          <Route path="/espace-client" element={<ClientPortalPage />} />
           <Route path="/demande/:token" element={<VisitorRequestTrackingPage />} />
           <Route path="/login" element={<LoginPage />} />
           <Route path="/admin" element={<RequireAdmin><AdminPage /></RequireAdmin>} />
           <Route path="/inventaire-publicitaire" element={<RequireRoles allowed={['ADMIN', 'COMMERCIAL']}><InventoryPage /></RequireRoles>} />
           <Route path="/direction" element={<RequireRoles allowed={['ADMIN', 'VIEWER']}><ExecutiveDashboardPage /></RequireRoles>} />
           <Route path="/pipeline-commercial" element={<RequireRoles allowed={['ADMIN', 'COMMERCIAL']}><CommercialPipelinePage /></RequireRoles>} />
+          <Route path="/audience-donnees" element={<RequireAdmin><AudienceImportPage /></RequireAdmin>} />
+          <Route path="/campagnes" element={<RequireRoles allowed={['ADMIN', 'COMMERCIAL']}><CampaignsPage /></RequireRoles>} />
+          <Route path="/facturation" element={<RequireRoles allowed={['ADMIN', 'COMMERCIAL']}><BillingPage /></RequireRoles>} />
           <Route path="/projects" element={<RequireAuth><ProjectListPage /></RequireAuth>} />
           <Route path="/projects/:id" element={<RequireAuth><WorkspaceRoute /></RequireAuth>} />
           <Route path="/projects/:id/submit" element={<RequireAuth><SubmitRoute /></RequireAuth>} />

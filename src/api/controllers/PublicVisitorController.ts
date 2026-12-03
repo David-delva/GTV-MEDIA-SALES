@@ -3,6 +3,7 @@ import { createHash, createHmac, randomBytes, randomInt, randomUUID } from 'node
 import { AppError, Errors } from '../errors/AppError';
 import { sendVerificationCode } from '../../utils/smtpMailer';
 import { PublicVisitorRepository, VisitorSubmission } from '../repositories/PublicVisitorRepository';
+import { NotificationService } from '../services/NotificationService';
 
 const OBJECTIVES = new Set([
   'NOTORIETE', 'TRAFIC', 'LANCEMENT', 'PROMOTION',
@@ -17,7 +18,7 @@ const REQUEST_STATUSES = new Set([
 const UUID_PATTERN = /^[0-9a-f]{8}-[0-9a-f]{4}-[1-8][0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/i;
 
 export class PublicVisitorController {
-  constructor(private readonly repository: PublicVisitorRepository) {}
+  constructor(private readonly repository: PublicVisitorRepository, private readonly notifications?: NotificationService) {}
 
   catalog = async (_req: Request, res: Response, next: NextFunction): Promise<void> => {
     try {
@@ -309,6 +310,23 @@ export class PublicVisitorController {
       };
 
       const result = await this.repository.submit(submission);
+      if (this.notifications) {
+        try {
+        await this.notifications.notifyActiveCommercialTeam(
+          'NEW_VISITOR_REQUEST', 'Nouvelle demande annonceur',
+          `La demande ${result.reference} a été reçue de ${submission.contact.companyName}.`,
+          `new-request:${result.reference}`
+        );
+        await this.notifications.enqueueEmail(
+          submission.contact.email, 'REQUEST_RECEIVED', 'Votre demande a bien été reçue',
+          `Bonjour ${submission.contact.fullName || submission.contact.companyName}, votre demande ${result.reference} a bien été enregistrée. Notre équipe commerciale vous contactera après qualification.`,
+          `request-confirmation:${result.reference}`
+        );
+  
+        } catch (notificationError) {
+          console.error('Unable to enqueue visitor request notifications:', notificationError);
+        }
+      }
       res.status(201).json({
         success: true,
         data: {

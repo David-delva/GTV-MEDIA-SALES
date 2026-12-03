@@ -230,4 +230,30 @@ export class QuoteWorkflowController {
       res.json({ success: true, data: await this.repository.decideQuote(token, quoteId, decision, reason) });
     } catch (error) { next(error); }
   };
+
+  listMessages = async (req: Request, res: Response, next: NextFunction): Promise<void> => {
+    try {
+      const { reference } = req.params;
+      if (!REFERENCE.test(reference)) return next(Errors.validation({ field: 'reference' }));
+      await this.assertAccess(req, reference);
+      if (!await this.repository.getRequestId(reference)) return next(Errors.notFound('quote_request', reference));
+      res.json({ success: true, data: await this.repository.listMessages(reference) });
+    } catch (error) { next(error); }
+  };
+
+  addMessage = async (req: Request, res: Response, next: NextFunction): Promise<void> => {
+    try {
+      const { reference } = req.params;
+      const body = typeof req.body?.body === 'string' ? req.body.body.trim() : '';
+      if (!REFERENCE.test(reference) || !body || body.length > 4000) {
+        return next(Errors.validation({ field: 'reference/body', maxLength: 4000 }));
+      }
+      await this.assertAccess(req, reference);
+      res.status(201).json({
+        success: true,
+        data: await this.repository.addCommercialMessage(reference, req.user!.id, body),
+      });
+    } catch (error) { next(error); }
+  };
+
 }

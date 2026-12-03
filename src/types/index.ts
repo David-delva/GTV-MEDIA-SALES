@@ -34,6 +34,8 @@ export interface AudienceDataset {
   grp: number | null;
   reachPct: number | null;
   affinityIndex: number | null;
+  datasetVersion?: number;
+  importBatchId?: string | null;
 }
 
 // Entrée du moteur de scoring
@@ -63,5 +65,6 @@ export interface ScoringResult {
     dispo: CriterionDetail;
   };
   dataFreshness: string | null; // date period_end de l'audience utilisée
+  audienceProvenance?: { datasetId: string; importBatchId: string | null; version: number; source: string; periodStart: string; periodEnd: string } | null;
   reasons: string[];
 }

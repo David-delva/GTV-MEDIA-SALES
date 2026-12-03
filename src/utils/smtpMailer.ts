@@ -62,9 +62,7 @@ class SmtpConversation {
   }
 
   private flush(): void {
-    while (this.waiters.length > 0 && this.responses.length > 0) {
-      this.waiters.shift()!.resolve(this.responses.shift()!);
-    }
+    while (this.waiters.length > 0 && this.responses.length > 0) this.waiters.shift()!.resolve(this.responses.shift()!);
   }
 
   private fail(error: Error): void {
@@ -72,55 +70,57 @@ class SmtpConversation {
   }
 }
 
-export async function sendVerificationCode(recipient: string, code: string): Promise<void> {
+async function smtpSend(recipient: string, subject: string, bodyText: string): Promise<void> {
   const host = process.env.SMTP_HOST || 'smtp.gmail.com';
   const port = Number(process.env.SMTP_PORT || 465);
   const username = process.env.SMTP_USER || '';
   const password = process.env.SMTP_PASSWORD || '';
   const from = process.env.SMTP_FROM || username;
-
-  if (!username || !password || !from || !Number.isInteger(port) || port !== 465) {
-    throw new Error('Configuration SMTP absente ou invalide. Utilisez un serveur SMTP TLS sur le port 465.');
-  }
+  if (!username || !password || !from || port !== 465) throw new Error('Configuration SMTP absente ou invalide (TLS port 465 requis).');
   if (!/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(recipient) || !/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(from)) {
     throw new Error('Adresse e-mail SMTP invalide.');
   }
-
-  const socket = connect({ host, port, servername: host });
-  socket.setTimeout(15_000, () => socket.destroy(new Error('Délai SMTP dépassé.')));
+  const socket = connect({host,port,servername:host});
+  socket.setTimeout(15000,()=>socket.destroy(new Error('Délai SMTP dépassé.')));
   const smtp = new SmtpConversation(socket);
-
   try {
-    await new Promise<void>((resolve, reject) => {
-      socket.once('secureConnect', () => resolve());
-      socket.once('error', reject);
+    await new Promise<void>((resolve,reject)=>{
+      socket.once('secureConnect',resolve);
+      socket.once('error',reject);
     });
     await smtp.expect(220);
-    await smtp.command('EHLO gtv-media-sales', 250);
-    await smtp.command('AUTH LOGIN', 334);
-    await smtp.command(Buffer.from(username).toString('base64'), 334);
-    await smtp.command(Buffer.from(password).toString('base64'), 235);
-    await smtp.command(`MAIL FROM:<${from}>`, 250);
-    await smtp.command(`RCPT TO:<${recipient}>`, 250);
-    await smtp.command('DATA', 354);
-
-    const subject = Buffer.from('Votre code de vérification GTV Media Sales').toString('base64');
-    const body = Buffer.from(
-      `Votre code de vérification est : ${code}\n\nCe code expire dans 10 minutes et ne peut être utilisé qu'une seule fois. Si vous n'êtes pas à l'origine de cette demande, ignorez ce message.`
-    ).toString('base64').match(/.{1,76}/g)?.join('\r\n') ?? '';
-    const message = [
+    await smtp.command('EHLO gtv-media-sales',250);
+    await smtp.command('AUTH LOGIN',334);
+    await smtp.command(Buffer.from(username).toString('base64'),334);
+    await smtp.command(Buffer.from(password).toString('base64'),235);
+    await smtp.command(`MAIL FROM:<${from}>`,250);
+    await smtp.command(`RCPT TO:<${recipient}>`,250);
+    await smtp.command('DATA',354);
+    const encodedSubject=Buffer.from(subject).toString('base64');
+    const encodedBody=Buffer.from(bodyText).toString('base64').match(/.{1,76}/g)?.join('\r\n') ?? '';
+    const message=[
       `From: GTV Media Sales <${from}>`,
       `To: <${recipient}>`,
-      `Subject: =?UTF-8?B?${subject}?=`,
+      `Subject: =?UTF-8?B?${encodedSubject}?=`,
       'MIME-Version: 1.0',
       'Content-Type: text/plain; charset=UTF-8',
       'Content-Transfer-Encoding: base64',
       '',
-      body,
+      encodedBody,
     ].join('\r\n');
     await smtp.data(message);
-    await smtp.command('QUIT', 221);
-  } finally {
-    socket.end();
-  }
+    await smtp.command('QUIT',221);
+  } finally { socket.end(); }
+}
+
+export async function sendVerificationCode(recipient: string, code: string): Promise<void> {
+  await smtpSend(
+    recipient,
+    'Votre code de vérification GTV Media Sales',
+    `Votre code de vérification est : ${code}\n\nCe code expire dans 10 minutes et ne peut être utilisé qu'une seule fois. Si vous n'êtes pas à l'origine de cette demande, ignorez ce message.`
+  );
+}
+
+export async function sendNotificationEmail(recipient: string, subject: string, body: string): Promise<void> {
+  await smtpSend(recipient, subject.slice(0,180), body.slice(0,10000));
 }

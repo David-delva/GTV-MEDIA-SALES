@@ -4,7 +4,7 @@ import { useAuthStore } from '../store/authStore';
 import {
   quoteWorkflowApi, downloadQuotePdf,
   type QuoteWorkflowDto, type QuotePipelineMetrics,
-  type QuoteActivityDto, type QuoteFollowUpDto, type CommercialUserDto, type QuoteVersionDto, type CommercialTargetDto,
+  type QuoteActivityDto, type QuoteFollowUpDto, type CommercialUserDto, type QuoteVersionDto, type CommercialTargetDto, type QuoteMessageDto,
 } from '../services/api';
 
 const STAGES = [
@@ -52,6 +52,8 @@ export function CommercialPipelinePage() {
   const [discounts, setDiscounts] = useState<number[]>([]);
   const [selected, setSelected] = useState<string | null>(null);
   const [activities, setActivities] = useState<QuoteActivityDto[]>([]);
+  const [messages, setMessages] = useState<QuoteMessageDto[]>([]);
+  const [messageDraft, setMessageDraft] = useState('');
   const [note, setNote] = useState('');
   const [followUpNote, setFollowUpNote] = useState('Relancer le client au sujet de sa demande.');
   const [followUpDate, setFollowUpDate] = useState('');
@@ -90,9 +92,9 @@ export function CommercialPipelinePage() {
   }, [isAdmin]);
 
   useEffect(() => {
-    if (!selected) { setActivities([]); return; }
-    Promise.all([quoteWorkflowApi.activities(selected), quoteWorkflowApi.quoteVersions(selected)])
-      .then(([activityResult, versionResult]) => { setActivities(activityResult.data); setQuoteVersions(versionResult.data); })
+    if (!selected) { setActivities([]); setMessages([]); return; }
+    Promise.all([quoteWorkflowApi.activities(selected), quoteWorkflowApi.quoteVersions(selected), quoteWorkflowApi.messages(selected)])
+      .then(([activityResult, versionResult, messageResult]) => { setActivities(activityResult.data); setQuoteVersions(versionResult.data); setMessages(messageResult.data); })
       .catch((err) => setError(err instanceof Error ? err.message : 'Impossible de charger l’historique.'));
     const item = items.find((entry) => entry.reference === selected);
     setDiscounts(item?.plan.map(() => 0) ?? []);
@@ -135,6 +137,21 @@ export function CommercialPipelinePage() {
     await perform('follow-up', () => quoteWorkflowApi.createFollowUp(
       selected, new Date(followUpDate).toISOString(), followUpNote.trim()
     ), 'Relance planifiée.');
+  };
+
+
+  const sendCommercialMessage = async () => {
+    if (!selected || !messageDraft.trim()) return;
+    setBusy('commercial-message'); setError(null); setNotice(null);
+    try {
+      await quoteWorkflowApi.sendMessage(selected, messageDraft.trim());
+      const { data } = await quoteWorkflowApi.messages(selected);
+      setMessages(data);
+      setMessageDraft('');
+      setNotice('Réponse envoyée à l’annonceur. Un e-mail de notification a été mis en file.');
+    } catch (err) {
+      setError(err instanceof Error ? err.message : 'Impossible d’envoyer la réponse.');
+    } finally { setBusy(null); }
   };
 
   const boardCount = useMemo(() => STAGES.map((stage) => ({
@@ -354,6 +371,33 @@ export function CommercialPipelinePage() {
                     <input value={note} onChange={(event) => setNote(event.target.value)} maxLength={2000} placeholder="Ajouter une note d’appel ou de réunion…" className="form-control min-w-0 flex-1 !min-h-[38px] text-xs" />
                     <button type="button" disabled={!note.trim() || busy === 'note'} onClick={() => void addNote()} className="rounded-md bg-[#0055B8] px-3 text-xs font-bold text-white disabled:opacity-50">Ajouter</button>
                   </div>
+                </div>
+
+                <div className="mt-4 border-t border-slate-100 pt-4">
+                  <h4 className="text-xs font-bold uppercase tracking-wide text-slate-500">Messages avec l’annonceur</h4>
+                  <div className="mt-3 max-h-64 space-y-2 overflow-y-auto rounded-lg bg-slate-50 p-3">
+                    {messages.map((message) => (
+                      <div key={message.id} className={`rounded-lg p-3 ${message.authorType === 'SALES' ? 'ml-5 bg-blue-50' : 'mr-5 bg-white'}`}>
+                        <div className="flex items-center justify-between gap-2">
+                          <strong className="text-[11px] text-slate-700">{message.authorType === 'SALES' ? 'GTV Media Sales' : 'Annonceur'}</strong>
+                          <time className="text-[10px] text-slate-400">{dateLabel(message.createdAt)}</time>
+                        </div>
+                        <p className="mt-1 whitespace-pre-wrap text-xs leading-5 text-slate-600">{message.body}</p>
+                      </div>
+                    ))}
+                    {messages.length === 0 && <p className="py-4 text-center text-xs text-slate-400">Aucun échange avec l’annonceur pour le moment.</p>}
+                  </div>
+                  <textarea
+                    value={messageDraft}
+                    onChange={(event) => setMessageDraft(event.target.value)}
+                    rows={3}
+                    maxLength={4000}
+                    placeholder="Rédiger une réponse à l’annonceur…"
+                    className="form-control mt-3 text-xs"
+                  />
+                  <button type="button" disabled={!messageDraft.trim() || busy === 'commercial-message'} onClick={() => void sendCommercialMessage()} className="mt-2 w-full rounded-md bg-[#0055B8] px-3 py-2 text-xs font-bold text-white disabled:opacity-50">
+                    {busy === 'commercial-message' ? 'Envoi…' : 'Envoyer une réponse'}
+                  </button>
                 </div>
                 <div className="mt-4 border-t border-slate-100 pt-4">
                   <h4 className="text-xs font-bold uppercase tracking-wide text-slate-500">Programmer une relance</h4>
